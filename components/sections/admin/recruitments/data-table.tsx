@@ -121,6 +121,7 @@ export function DataTable<TData, TValue>({
             <SelectItem value="GDT">GDT</SelectItem>
             <SelectItem value="CPT">CPT</SelectItem>
             <SelectItem value="MMT">MMT</SelectItem>
+            <SelectItem value="MMP">MMP</SelectItem>
           </SelectContent>
         </Select>
 
