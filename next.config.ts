@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   experimental: {
+    agentUpgrade: "security",
     serverActions: {
       // Default is 1MB, which rejects most photo uploads. Slightly above the 5MB image cap.
       bodySizeLimit: "6mb",
