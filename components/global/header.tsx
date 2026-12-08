@@ -24,7 +24,7 @@ export function NavbarDemo() {
     { name: "About", link: "/about", tone: "green" },
     { name: "Perks", link: "/perks", tone: "green" },
     { name: "Projects", link: "/projects", tone: "green" },
-    { name: "Shop", link: "/shop", tone: "green" },
+    // { name: "Shop", link: "/shop", tone: "green" },
     // { name: "Design System", link: "/design" },
     // { name: "Admin", link: "/admin" },
   ];

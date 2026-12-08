@@ -50,7 +50,7 @@ const formSchema = z.object({
   fbLink: z.string().url({
     message: "Invalid Facebook link.",
   }),
-  team: z.array(z.enum(["WADT", "GDT", "CPT", "MMT"]))
+  team: z.array(z.enum(["WADT", "GDT", "CPT", "MMT", "MMP"]))
     .min(1, { message: "Please select at least one team." }),
 });
 
@@ -70,6 +70,10 @@ const checkboxItems = [
   {
     id: "MMT",
     label: "Multimedia Team",
+  },
+  {
+    id: "MMP",
+    label: "Multimedia Pulse",
   },
 ] as const;
 

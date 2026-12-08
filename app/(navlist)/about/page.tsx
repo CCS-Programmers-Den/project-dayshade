@@ -3,11 +3,11 @@ import { ImageCarousel } from "@/components/ui/ImageCarousel";
 import Image from "next/image";
 import HeroSection from "@/components/sections/about/HeroSection";
 import ProgdenStory from "@/components/sections/about/ProgdenStory";
-import TeamSection from "@/components/sections/about/TeamSection";
+// import TeamSection from "@/components/sections/about/TeamSection";
 import ProgdenStats from "@/components/sections/about/ProgdenStats";
 import SignUp from "@/components/sections/about/SignUp";
-import FormerOfficersSection from "@/components/sections/about/FormerOfficersSection";
-import FormerMembersSection from "@/components/sections/about/FormerMembersSection";
+// import FormerOfficersSection from "@/components/sections/about/FormerOfficersSection";
+// import FormerMembersSection from "@/components/sections/about/FormerMembersSection";
 
 export default function About() {
   return (
@@ -30,8 +30,10 @@ export default function About() {
       </div>
 
       <ProgdenStory />
-      
+
+      {/* Temporarily hidden: Meet the Team, Former Officers, and Former Members
       <TeamSection />
+      */}
 
       {/* // ! Temp remove muna, balik nalang if kumpleto na imgs ng old officers */}
       {/* PD OFFICERS
@@ -45,10 +47,11 @@ export default function About() {
         </div>
       </div> */}
 
-      {/* Former PD Officers & Former Members */}
+      {/* Former PD Officers & Former Members
       <FormerOfficersSection />
 
       <FormerMembersSection />
+      */}
 
       {/* SEPARATOR */}
       <div className="flex items-center justify-center w-full ">
