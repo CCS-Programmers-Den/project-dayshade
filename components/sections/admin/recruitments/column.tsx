@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { updateMemberStatus } from "@/lib/members/updateMember";
 import { toast } from "sonner";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 
 // This type is used to define the shape of our data.
@@ -40,11 +41,12 @@ const StatusButton = ({
   memberName: string; 
   newStatus: "accepted" | "rejected" 
 }) => {
+  const router = useRouter();
   const handleStatusChange = async () => {
     try {
       await updateMemberStatus(memberId, newStatus);
       toast.success(`${memberName} has been ${newStatus}!`);
-      window.location.reload();
+      router.refresh();
     } catch (error) {
       toast.error("Failed to update status");
     }

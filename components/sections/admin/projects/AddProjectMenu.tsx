@@ -28,30 +28,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { addProject } from "@/lib/projects/postProjects"
 import { getProjects } from "@/lib/projects/getProjects"
+import { ProjectSchema } from "@/lib/validation/project"
 
 type AddProjectMenuProps = {
   onSuccess?: () => void;
 }
-
-const ProjectSchema = z.object({
-  Title: z.string().min(2, { message: "Title is required" }),
-  Image: z.any().optional(),
-  Developers: z.string().min(2, { message: "Developers are required" }),
-  YTLinks: z.union([z.url({ message: "Enter a valid YouTube URL" }), z.literal("")]).optional(),
-  SiteURL: z.union([z.url({ message: "Enter a valid URL" }), z.literal("")]).optional(),
-  PublishedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, {
-    message: "PublishedDate must be in YYYY-MM-DD format",
-  }),
-  Tags: z.string().min(2, { message: "Tags are required" }),
-  Description: z.string().min(5, { message: "Description is required" }),
-  MonthlyShowcase: z.boolean().optional(),
-  FeaturedShowcase: z.boolean().optional(),
-  CurrentShowcase: z.boolean().optional(),
-  FeaturedOrder: z.string().refine(
-    (val) => !val || (Number(val) >= 1 && Number(val) <= 3),
-    { message: "Featured order must be 1, 2, or 3" }
-  ).optional(),
-})
 
 const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
   const [open, setOpen] = useState(false)
@@ -105,8 +86,7 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
         formData.append(key, values[key]);
       });
 
-      const result = await addProject(formData);
-      console.log("Inserted:", result);
+      await addProject(formData);
 
       toast.success("Project added successfully!");
       form.reset();

@@ -14,6 +14,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Programmers' Den",
   description: "A community for programmers to share and learn.",
+  icons: { icon: "/assets/pd-logo.png" },
   keywords: [
     "programming",
     "community",
@@ -24,7 +25,6 @@ export const metadata: Metadata = {
     "Programmers' Den",
     "progden"
   ],
-  // TODO: put the authors in an array
   authors: [
     {
       name: "John Andrei Tacujan",
@@ -32,7 +32,6 @@ export const metadata: Metadata = {
     },
     {
       name: "Marc Jersey Castro",
-      url: "wala pa",
     },
     {
       name: "King Paolo Franco",
@@ -63,9 +62,6 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`antialiased ${jetbrainsMono.variable}`}>
-        <head>
-          <link rel="icon" href="/assets/pd-logo.png" />
-        </head>
         <LayoutWrapper>{children}</LayoutWrapper>
         <Toaster richColors />
       </body>

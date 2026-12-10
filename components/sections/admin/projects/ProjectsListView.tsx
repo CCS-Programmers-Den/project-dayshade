@@ -40,7 +40,23 @@ const ProjectsListView = ({ onRefresh }: ProjectsListViewProps = {}) => {
   }
 
   useEffect(() => {
-    loadProjects();
+    let active = true;
+    getProjects()
+      .then((data) => {
+        if (!active) return;
+        setProjects(data);
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error(error);
+        toast.error("Something went wrong.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) return <p>Loading...</p>;

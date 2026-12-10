@@ -1,43 +1,16 @@
-'use client'
-
-import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { getCurrentShowcase } from "@/lib/projects/getCurrentShowcase";
 
-export default function MonthlyProjectShowcase() {
-  const [project, setProject] = useState<any | null>(null);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const showcase = await getCurrentShowcase();
-        setProject(showcase);
-      } catch (e) {
-        console.error(e);
-      }
-    }
-    load();
-  }, []);
-
-  if (!mounted) {
+export default async function MonthlyProjectShowcase() {
+  const project = await getCurrentShowcase().catch((e) => {
+    console.error(e);
     return null;
-  }
+  });
 
-  if (!project) {
-    return (
-      <section className="py-24 w-full text-center text-white/60">
-        Loading project showcase...
-      </section>
-    );
-  }
+  if (!project) return null;
 
   return (
     <section className="py-24 w-full relative overflow-hidden">
@@ -92,6 +65,7 @@ export default function MonthlyProjectShowcase() {
               {project.description}
             </p>
 
+            {project.embed_link && (
             <div className="flex items-center gap-2 text-white/60 group cursor-pointer hover:text-white transition-colors">
               <Link
                 href={project.embed_link}
@@ -103,6 +77,7 @@ export default function MonthlyProjectShowcase() {
                 <ChevronRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
               </Link>
             </div>
+            )}
           </div>
         </Card>
       </div>

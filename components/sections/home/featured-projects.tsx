@@ -8,27 +8,13 @@ import { cn } from "@/lib/utils"
 import { ArrowUpRight } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
-import { getFeatured } from "@/lib/projects/getFeatured"
 import { getProjectImageUrl } from "@/lib/projects/utils"
 
 const MotionGlassContainer = motion.div
 
-export function FeaturedProjects() {
+export function FeaturedProjects({ featuredProjects }: { featuredProjects: any[] }) {
   const [api, setApi] = useState<CarouselApi>()
-  const [featuredProjects,setFeaturedProjects] = useState<any[]>([]);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null)
-
-  useEffect(() => {
-    async function loadProjects() {
-      try {
-        const data = await getFeatured();
-        setFeaturedProjects(data);
-      } catch (error) {
-        console.error(error);
-      }
-    }
-    loadProjects();
-  }, []);
 
   useEffect(() => {
     if (!api || featuredProjects.length <= 1) return
@@ -100,7 +86,6 @@ export function FeaturedProjects() {
                   >
                     <div className="overflow-hidden max-w-7xl w-full shadow-2xl flex flex-col md:flex-row">
                       {/* YouTube Thumbnail */}
-                      {/* <pre>{JSON.stringify(featuredProjects, null, 2)}</pre> */}
                       <div className="relative h-[280px] md:h-[400px] md:w-1/2 overflow-hidden">
                           <Image
                             src={getProjectImageUrl(project.embed_link, project.image_url)}
@@ -116,7 +101,7 @@ export function FeaturedProjects() {
                         <p className="text-white/90 mb-6 leading-relaxed text-left text-base md:text-lg lg:text-xl line-clamp-3">{project.description}</p>
 
                         <div className="flex flex-wrap gap-2 mb-4 justify-start">
-                          {project.tags.map((tag: string) => (
+                          {project.tags?.map((tag: string) => (
                             <span
                               key={tag}
                               className="bg-pd-purple/20 text-pd-purple px-3 py-1 rounded-full text-xs font-semibold"
@@ -129,10 +114,11 @@ export function FeaturedProjects() {
                         <div className="mb-6 flex flex-col md:flex-row md:items-center md:gap-4 gap-2 justify-between">
                           <p className="text-white/80 text-sm md:text-base lg:text-lg mb-2 text-left md:mb-0">
                             <span className="font-medium">
-                              {project.devs.length === 1 ? "Developer:" : "Developers:"} {" "}
+                              {project.devs?.length === 1 ? "Developer:" : "Developers:"} {" "}
                             </span>
-                            {project.devs.join(", ")}
+                            {project.devs?.join(", ")}
                           </p>
+                          {(project.site_link || project.embed_link) && (
                           <Button
                             className="font-medium w-min px-6 py-2 rounded-lg transition-colors"
                             size="sm"
@@ -140,9 +126,7 @@ export function FeaturedProjects() {
                             asChild
                           >
                             <Link
-                              href={
-                                project.site_link ? project.site_link : project.embed_link
-                              }
+                              href={project.site_link || project.embed_link}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="max-h-min">
@@ -150,6 +134,7 @@ export function FeaturedProjects() {
                               <ArrowUpRight className="ml-2 h-4 w-4" />
                             </Link>
                           </Button>
+                          )}
                         </div>
                       </div>
                     </div>
