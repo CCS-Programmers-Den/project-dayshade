@@ -4,8 +4,14 @@ import HomeHero from "@/components/sections/home/home-hero";
 import { MonthlyShowcase } from "@/components/sections/home/monthly-showcase";
 import { FeaturedProjects } from "@/components/sections/home/featured-projects";
 import ConnectWithUsSection from "@/components/sections/home/work-with-us";
+import { getFeatured } from "@/lib/projects/getFeatured";
 
-export default function Page() {
+export default async function Page() {
+  const featuredProjects = await getFeatured().catch((e) => {
+    console.error(e);
+    return [];
+  });
+
   return (
     <div className="min-h-screen p-4 md:p-16 bg-black text-white pt-12 md:pt-16 relative overflow-hidden">
       <AnimatedBackground />
@@ -13,7 +19,7 @@ export default function Page() {
         <HomeHero />
         <div className="w-full max-w-7xl mx-auto">
           <MonthlyShowcase />
-          <FeaturedProjects />
+          <FeaturedProjects featuredProjects={featuredProjects} />
         </div>
         <ConnectWithUsSection />
       </GlassContainer>

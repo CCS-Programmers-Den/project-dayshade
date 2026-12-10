@@ -29,31 +29,12 @@ import { Textarea } from "@/components/ui/textarea"
 import DelProjectButton from './DelProjectButton'
 import { updateProject } from '@/lib/projects/updateProjects'
 import { getProjects } from '@/lib/projects/getProjects'
+import { ProjectSchema } from '@/lib/validation/project'
 
 type EditProjectMenuProps = {
   project: any
   onSuccess?: () => void;
 }
-
-const ProjectSchema = z.object({
-  Title: z.string().min(2, { message: "Title is required" }),
-  Image: z.any().optional(),
-  Developers: z.string().min(2, { message: "Developers are required" }),
-  Tags: z.string().min(2, { message: "Tags are required" }),
-  YTLinks: z.union([z.url({ message: "Enter a valid YouTube URL" }), z.literal("")]).optional(),
-  SiteURL: z.union([z.url({ message: "Enter a valid URL" }), z.literal("")]).optional(),
-  PublishedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, {
-    message: "Date must be in YYYY-MM-DD format",
-  }),
-  Description: z.string().min(5, { message: "Description is required" }),
-  MonthlyShowcase: z.boolean().optional(),
-  FeaturedShowcase: z.boolean().optional(),
-  CurrentShowcase: z.boolean().optional(),
-  FeaturedOrder: z.string().refine(
-    (val) => !val || (Number(val) >= 1 && Number(val) <= 3),
-    { message: "Featured order must be 1, 2, or 3" }
-  ).optional()
-})
 
 const EditProjectMenu = ({ project, onSuccess }: EditProjectMenuProps) => {
   const [loading, setLoading] = useState(false)

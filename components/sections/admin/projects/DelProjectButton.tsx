@@ -30,7 +30,6 @@ const DelProjectButton = ({ id, onSuccess }: DeleteProps) => {
 
       await deleteProject(id);
 
-      console.log('Project deleted')
       toast.success("Project deleted successfully!")
       
       if (onSuccess) {

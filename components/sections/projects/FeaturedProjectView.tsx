@@ -1,30 +1,18 @@
-'use client'
 import Image from "next/image";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ArrowUpRight, Star } from "lucide-react";
 import Link from "next/link";
-import { useState, useEffect } from "react";
 import { getProjects } from "@/lib/projects/getProjects";
 import { getProjectImageUrl } from "@/lib/projects/utils";
 
-export default function FeaturedProjectsView() {
+export default async function FeaturedProjectsView() {
+  const projects: any[] = await getProjects().catch((e) => {
+    console.error(e);
+    return [];
+  });
 
-  const [projects, setProjects] = useState<any[]>([])
-
-   useEffect(() => {
-      async function loadProjects() {
-          try {
-              const data = await getProjects();
-              setProjects(data);
-
-          } catch (error) {
-              console.error(error);
-          }
-      }
-      loadProjects();
-    }, []);
   //removes the duplicate projects by youtube id and keep the newest by published_date
   const uniqueProjects: typeof projects = Object.values(
     projects.reduce((acc: Record<string, typeof projects[number]>, p) => {
@@ -103,7 +91,7 @@ export default function FeaturedProjectsView() {
                 {/* Content */}
                 <div className="px-6">
                   <div className="flex flex-wrap gap-2 mb-4">
-                    {project.tags.map((tag: string) => (
+                    {project.tags?.map((tag: string) => (
                       <Badge key={tag} variant="purple" className="text-xs">
                         {tag}
                       </Badge>
@@ -123,9 +111,10 @@ export default function FeaturedProjectsView() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <div className="text-sm text-white/60 line-clamp-2">
-                        {project.devs.join(", ")}
+                        {project.devs?.join(", ")}
                       </div>
                     </div>
+                    {(project.site_link || project.embed_link) && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -133,11 +122,7 @@ export default function FeaturedProjectsView() {
                       asChild
                     >
                       <Link
-                        href={
-                          project.site_link
-                            ? project.site_link
-                            : project.embed_link
-                        }
+                        href={project.site_link || project.embed_link}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -145,6 +130,7 @@ export default function FeaturedProjectsView() {
                         <ArrowUpRight className="ml-2 h-4 w-4 " />
                       </Link>
                     </Button>
+                    )}
                   </div>
                 </div>
               </Card>
