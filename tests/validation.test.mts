@@ -6,7 +6,6 @@ import { extractYouTubeId, getProjectImageUrl } from "../lib/projects/utils.ts";
 import { MemberSchema } from "../lib/validation/member.ts";
 import { parseProjectForm } from "../lib/validation/project.ts";
 import { detectRasterImageType, isAllowedStorageUrl } from "../lib/storage.ts";
-import { isAdminUser } from "../lib/admin-check.ts";
 import { safeHttpUrl } from "../lib/utils.ts";
 
 function toFormData(entries: Record<string, string>) {
@@ -151,13 +150,7 @@ test("detectRasterImageType and isAllowedStorageUrl block SVG/HTML uploads and e
   assert.equal(isAllowedStorageUrl("https://evil.example/storage/v1/object/public/projects-image/a.png", supa), false);
 });
 
-test("isAdminUser and safeHttpUrl enforce admin allowlist and http(s) URLs", () => {
-  assert.equal(isAdminUser(null, "admin@tsu.edu.ph"), false);
-  assert.equal(isAdminUser({ email: "Admin@tsu.edu.ph" } as any, "admin@tsu.edu.ph, lead@tsu.edu.ph"), true);
-  assert.equal(isAdminUser({ email: "intruder@tsu.edu.ph" } as any, "admin@tsu.edu.ph"), false);
-  assert.equal(isAdminUser({ email: "any@tsu.edu.ph", app_metadata: { role: "admin" } } as any, "admin@tsu.edu.ph"), true);
-  assert.equal(isAdminUser({ email: "legacy@tsu.edu.ph" } as any, ""), true);
-
+test("safeHttpUrl enforces http(s) URLs", () => {
   assert.equal(safeHttpUrl("https://progden.org/demo"), "https://progden.org/demo");
   assert.equal(safeHttpUrl("javascript:void(0)"), null);
   assert.equal(safeHttpUrl("data:text/html,hi"), null);

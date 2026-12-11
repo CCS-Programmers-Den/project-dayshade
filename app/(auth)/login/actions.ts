@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
 import { LoginSchema, LoginState } from "@/lib/validation/auth";
-import { isAdminUser } from "@/lib/admin-check";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export async function login(
@@ -30,11 +29,10 @@ export async function login(
 
   const { email, password } = validatedFields.data;
   const supabase = await createClient();
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
 
-  if (error || !isAdminUser(data.user)) {
-    if (error) console.error("Login error:", error.message);
-    if (!error && data.user) await supabase.auth.signOut();
+  if (error) {
+    console.error("Login error:", error.message);
     return { errors: {}, error: "Invalid email or password." };
   }
 

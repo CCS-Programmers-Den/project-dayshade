@@ -6,7 +6,6 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { createClient } from "@/utils/supabase/server";
-import { isAdminUser } from "@/lib/admin-check";
 import { redirect } from "next/navigation";
 
 export default async function AdminLayout({
@@ -19,7 +18,7 @@ export default async function AdminLayout({
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!isAdminUser(user)) {
+  if (!user) {
     redirect("/login");
   }
 
