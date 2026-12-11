@@ -32,7 +32,7 @@ async function getLeaderboardStats() {
     .from("leaderboard_entries")
     .select("date_uploaded")
     .limit(1)
-    .single();
+    .maybeSingle();
 
   // Get top 3 entries by rank
   const { data: topEntries, error: entriesError } = await supabase

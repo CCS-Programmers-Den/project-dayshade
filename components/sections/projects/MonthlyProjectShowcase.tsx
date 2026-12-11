@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { getCurrentShowcase } from "@/lib/projects/getCurrentShowcase";
+import { safeHttpUrl } from "@/lib/utils";
 
 export default async function MonthlyProjectShowcase() {
   const project = await getCurrentShowcase().catch((e) => {
@@ -65,19 +66,22 @@ export default async function MonthlyProjectShowcase() {
               {project.description}
             </p>
 
-            {project.embed_link && (
-            <div className="flex items-center gap-2 text-white/60 group cursor-pointer hover:text-white transition-colors">
-              <Link
-                href={project.embed_link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex text-center items-center justify-center gap-2"
-              >
-                View Project Details
-                <ChevronRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
-              </Link>
-            </div>
-            )}
+            {(() => {
+              const href = safeHttpUrl(project.embed_link);
+              return href ? (
+                <div className="flex items-center gap-2 text-white/60 group cursor-pointer hover:text-white transition-colors">
+                  <Link
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex text-center items-center justify-center gap-2"
+                  >
+                    View Project Details
+                    <ChevronRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
+                  </Link>
+                </div>
+              ) : null;
+            })()}
           </div>
         </Card>
       </div>

@@ -5,6 +5,9 @@ import { parseProductForm } from "../lib/validation/product.ts";
 import { extractYouTubeId, getProjectImageUrl } from "../lib/projects/utils.ts";
 import { MemberSchema } from "../lib/validation/member.ts";
 import { parseProjectForm } from "../lib/validation/project.ts";
+import { detectRasterImageType, isAllowedStorageUrl } from "../lib/storage.ts";
+import { isAdminUser } from "../lib/admin-check.ts";
+import { safeHttpUrl } from "../lib/utils.ts";
 
 function toFormData(entries: Record<string, string>) {
   const fd = new FormData();
@@ -18,6 +21,7 @@ test("LeaderboardEntrySchema accepts valid rows and rejects invalid ones", () =>
   assert.deepEqual(ok.data, { name: "Alice", points: 120, rank: 1 });
 
   assert.equal(LeaderboardEntrySchema.safeParse({ name: "", points: 10, rank: 1 }).success, false);
+  assert.equal(LeaderboardEntrySchema.safeParse({ name: "x".repeat(101), points: 10, rank: 1 }).success, false);
   assert.equal(LeaderboardEntrySchema.safeParse({ name: "Bob", points: -5, rank: 1 }).success, false);
   assert.equal(LeaderboardEntrySchema.safeParse({ name: "Bob", points: 10, rank: 0 }).success, false);
   assert.equal(LeaderboardEntrySchema.safeParse({ name: "Bob", points: 1.5, rank: 1 }).success, false);
@@ -68,7 +72,7 @@ test("extractYouTubeId and getProjectImageUrl handle standard formats and fallba
   assert.equal(getProjectImageUrl(undefined, undefined), "/assets/placeholder.png");
 });
 
-test("MemberSchema enforces TSU email, student number, and team selection", () => {
+test("MemberSchema enforces TSU email, Facebook http(s) URL, student number, and team selection", () => {
   const base = {
     name: "Jane Doe",
     studentNumber: "2025000001",
@@ -79,6 +83,10 @@ test("MemberSchema enforces TSU email, student number, and team selection", () =
     team: ["WADT", "MMP"],
   };
   assert.equal(MemberSchema.safeParse(base).success, true);
+  assert.equal(MemberSchema.safeParse({ ...base, fbLink: "https://www.fb.com/janedoe" }).success, true);
+  assert.equal(MemberSchema.safeParse({ ...base, fbLink: "javascript:void(0)" }).success, false);
+  assert.equal(MemberSchema.safeParse({ ...base, fbLink: "data:text/html,<h1>x</h1>" }).success, false);
+  assert.equal(MemberSchema.safeParse({ ...base, fbLink: "https://phishing.example/facebook.com" }).success, false);
   assert.equal(MemberSchema.safeParse({ ...base, studentEmail: "j.doe@gmail.com" }).success, false);
   assert.equal(MemberSchema.safeParse({ ...base, studentNumber: "12345" }).success, false);
   assert.equal(MemberSchema.safeParse({ ...base, studentNumber: "202500000a" }).success, false);
@@ -86,22 +94,21 @@ test("MemberSchema enforces TSU email, student number, and team selection", () =
   assert.equal(MemberSchema.safeParse({ ...base, team: ["UNKNOWN"] }).success, false);
 });
 
-test("parseProjectForm parses valid project FormData and rejects malformed input", () => {
-  const parsed = parseProjectForm(
-    toFormData({
-      Title: "Dayshade",
-      Description: "Org website and admin dashboard",
-      Developers: "Alice, Bob ",
-      Tags: "Next.js, Supabase",
-      YTLinks: "",
-      SiteURL: "https://progden.org",
-      PublishedDate: "2026-12-10",
-      MonthlyShowcase: "false",
-      FeaturedShowcase: "true",
-      CurrentShowcase: "true",
-      FeaturedOrder: "1",
-    })
-  );
+test("parseProjectForm parses valid project FormData and rejects unsafe URL schemes", () => {
+  const base = {
+    Title: "Dayshade",
+    Description: "Org website and admin dashboard",
+    Developers: "Alice, Bob ",
+    Tags: "Next.js, Supabase",
+    YTLinks: "",
+    SiteURL: "https://progden.org",
+    PublishedDate: "2026-12-10",
+    MonthlyShowcase: "false",
+    FeaturedShowcase: "true",
+    CurrentShowcase: "true",
+    FeaturedOrder: "1",
+  };
+  const parsed = parseProjectForm(toFormData(base));
   assert.deepEqual(parsed, {
     title: "Dayshade",
     description: "Org website and admin dashboard",
@@ -117,18 +124,42 @@ test("parseProjectForm parses valid project FormData and rejects malformed input
   });
 
   assert.throws(() => parseProjectForm(new FormData()), /Title is required/);
-  assert.throws(
-    () =>
-      parseProjectForm(
-        toFormData({
-          Title: "Dayshade",
-          Description: "Org website",
-          Developers: "Alice",
-          Tags: "Web",
-          PublishedDate: "2026-12-10",
-          FeaturedOrder: "4",
-        })
-      ),
-    /Featured order must be 1, 2, or 3/
+  assert.throws(() => parseProjectForm(toFormData({ ...base, FeaturedOrder: "4" })), /Featured order must be 1, 2, or 3/);
+  assert.throws(() => parseProjectForm(toFormData({ ...base, SiteURL: "javascript:void(0)" })), /http\(s\) URL/);
+  assert.throws(() => parseProjectForm(toFormData({ ...base, YTLinks: "data:text/html,x" })), /http\(s\) YouTube URL/);
+});
+
+test("detectRasterImageType and isAllowedStorageUrl block SVG/HTML uploads and external image URLs", () => {
+  assert.deepEqual(
+    detectRasterImageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    { mime: "image/png", ext: "png" }
   );
+  assert.deepEqual(detectRasterImageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), {
+    mime: "image/jpeg",
+    ext: "jpg",
+  });
+  assert.deepEqual(
+    detectRasterImageType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])),
+    { mime: "image/webp", ext: "webp" }
+  );
+  assert.equal(detectRasterImageType(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'>")), null);
+  assert.equal(detectRasterImageType(new TextEncoder().encode("<!DOCTYPE html>")), null);
+
+  const supa = "https://egnxpwlgexlmbbmyinii.supabase.co";
+  assert.equal(isAllowedStorageUrl(`${supa}/storage/v1/object/public/projects-image/projects/a.png`, supa), true);
+  assert.equal(isAllowedStorageUrl(`${supa}/storage/v1/object/public/projects-image/../other/a.png`, supa), false);
+  assert.equal(isAllowedStorageUrl("https://evil.example/storage/v1/object/public/projects-image/a.png", supa), false);
+});
+
+test("isAdminUser and safeHttpUrl enforce admin allowlist and http(s) URLs", () => {
+  assert.equal(isAdminUser(null, "admin@tsu.edu.ph"), false);
+  assert.equal(isAdminUser({ email: "Admin@tsu.edu.ph" } as any, "admin@tsu.edu.ph, lead@tsu.edu.ph"), true);
+  assert.equal(isAdminUser({ email: "intruder@tsu.edu.ph" } as any, "admin@tsu.edu.ph"), false);
+  assert.equal(isAdminUser({ email: "any@tsu.edu.ph", app_metadata: { role: "admin" } } as any, "admin@tsu.edu.ph"), true);
+  assert.equal(isAdminUser({ email: "legacy@tsu.edu.ph" } as any, ""), true);
+
+  assert.equal(safeHttpUrl("https://progden.org/demo"), "https://progden.org/demo");
+  assert.equal(safeHttpUrl("javascript:void(0)"), null);
+  assert.equal(safeHttpUrl("data:text/html,hi"), null);
+  assert.equal(safeHttpUrl(""), null);
 });

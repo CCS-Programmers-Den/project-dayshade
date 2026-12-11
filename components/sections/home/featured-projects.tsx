@@ -4,7 +4,7 @@ import React, {useState, useEffect, useRef} from "react"
 import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from "@/components/ui/carousel"
 import { Button } from "@/components/ui/button"
 import { motion } from "framer-motion"
-import { cn } from "@/lib/utils"
+import { cn, safeHttpUrl } from "@/lib/utils"
 import { ArrowUpRight } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
@@ -118,23 +118,26 @@ export function FeaturedProjects({ featuredProjects }: { featuredProjects: any[]
                             </span>
                             {project.devs?.join(", ")}
                           </p>
-                          {(project.site_link || project.embed_link) && (
-                          <Button
-                            className="font-medium w-min px-6 py-2 rounded-lg transition-colors"
-                            size="sm"
-                            variant="outline"
-                            asChild
-                          >
-                            <Link
-                              href={project.site_link || project.embed_link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="max-h-min">
-                              View Project
-                              <ArrowUpRight className="ml-2 h-4 w-4" />
-                            </Link>
-                          </Button>
-                          )}
+                          {(() => {
+                            const href = safeHttpUrl(project.site_link) ?? safeHttpUrl(project.embed_link);
+                            return href ? (
+                              <Button
+                                className="font-medium w-min px-6 py-2 rounded-lg transition-colors"
+                                size="sm"
+                                variant="outline"
+                                asChild
+                              >
+                                <Link
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="max-h-min">
+                                  View Project
+                                  <ArrowUpRight className="ml-2 h-4 w-4" />
+                                </Link>
+                              </Button>
+                            ) : null;
+                          })()}
                         </div>
                       </div>
                     </div>

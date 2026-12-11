@@ -1,11 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/utils/supabase/middleware";
-import { isRecruitmentOpen } from "@/lib/data/setting-queries";
+import { getRecruitmentStatus } from "@/lib/data/setting-queries";
 
 export async function middleware(request: NextRequest) {
   if (request.nextUrl.pathname === "/join") {
-    const data = await isRecruitmentOpen();
-    if (!data.is_recruitment_open) {
+    const { is_open_recruitment } = await getRecruitmentStatus();
+    if (!is_open_recruitment) {
       return NextResponse.rewrite(new URL("/recruitmentclose", request.url));
     }
   }
