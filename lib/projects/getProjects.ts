@@ -46,7 +46,7 @@ export async function getProjectsStats() {
     .select("title, devs")
     .eq("is_showcase", true)
     .limit(1)
-    .single();
+    .maybeSingle();
 
   if (countError || featuredError || showcaseCountError || showcaseError) {
     console.error("Error fetching projects stats:", { 

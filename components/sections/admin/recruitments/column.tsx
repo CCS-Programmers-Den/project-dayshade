@@ -18,6 +18,7 @@ import { updateMemberStatus } from "@/lib/members/updateMember";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
+import { safeHttpUrl } from "@/lib/utils";
 
 // This type is used to define the shape of our data.
 export type RecruitmentEntity = {
@@ -119,7 +120,8 @@ export const columns: ColumnDef<RecruitmentEntity>[] = [
     accessorKey: "facebook_link",
     header: "FB Link",
     cell: ({ row }) => {
-      const link = row.getValue("facebook_link") as string;
+      const link = safeHttpUrl(row.getValue("facebook_link") as string);
+      if (!link) return <span className="text-muted-foreground text-sm">—</span>;
       return (
         <a 
           href={link} 

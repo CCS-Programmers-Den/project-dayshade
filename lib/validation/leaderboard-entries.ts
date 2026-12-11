@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const LeaderboardEntrySchema = z.object({
-  name: z.string().min(1),
+  name: z.string().trim().min(1).max(100),
   points: z.coerce.number().int().nonnegative({
     message: "points must be a non-negative integer",
   }),

@@ -6,6 +6,7 @@ import { ArrowUpRight, Star } from "lucide-react";
 import Link from "next/link";
 import { getProjects } from "@/lib/projects/getProjects";
 import { getProjectImageUrl } from "@/lib/projects/utils";
+import { safeHttpUrl } from "@/lib/utils";
 
 export default async function FeaturedProjectsView() {
   const projects: any[] = await getProjects().catch((e) => {
@@ -114,23 +115,26 @@ export default async function FeaturedProjectsView() {
                         {project.devs?.join(", ")}
                       </div>
                     </div>
-                    {(project.site_link || project.embed_link) && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="group"
-                      asChild
-                    >
-                      <Link
-                        href={project.site_link || project.embed_link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        View Project
-                        <ArrowUpRight className="ml-2 h-4 w-4 " />
-                      </Link>
-                    </Button>
-                    )}
+                    {(() => {
+                      const href = safeHttpUrl(project.site_link) ?? safeHttpUrl(project.embed_link);
+                      return href ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="group"
+                          asChild
+                        >
+                          <Link
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            View Project
+                            <ArrowUpRight className="ml-2 h-4 w-4 " />
+                          </Link>
+                        </Button>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
               </Card>

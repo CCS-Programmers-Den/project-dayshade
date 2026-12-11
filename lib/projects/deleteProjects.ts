@@ -1,9 +1,11 @@
 "use server";
 
-import { createClient } from "@/utils/supabase/server";
+import { requireAdmin } from "@/lib/auth";
+import { removeImage } from "@/lib/storage";
 
 export async function deleteProject(id: string) {
-  const supabase = await createClient();
+  const supabase = await requireAdmin();
+  if (typeof id !== "string" || !id.trim()) throw new Error("Invalid project ID");
 
   const { data: existing, error: fetchError } = await supabase
     .from("projects")
@@ -16,25 +18,6 @@ export async function deleteProject(id: string) {
     throw new Error("Project not found");
   }
 
-  if (existing?.image_url) {
-    try {
-      const url = new URL(existing.image_url);
-      const parts = url.pathname.split("/projects-image/");
-      if (parts.length > 1) {
-        const path = parts[1]; // file path in bucket
-        const { error: deleteError } = await supabase.storage
-          .from("projects-image")
-          .remove([path]);
-
-        if (deleteError) {
-          console.error("Image delete failed:", deleteError.message);
-        }
-      }
-    } catch (err) {
-      console.error("Error parsing image_url:", err);
-    }
-  }
-
   const { error: deleteProjectError } = await supabase
     .from("projects")
     .delete()
@@ -44,6 +27,8 @@ export async function deleteProject(id: string) {
     console.error("Delete project error:", deleteProjectError.message);
     throw new Error("Failed to delete project");
   }
+
+  if (existing?.image_url) await removeImage(supabase, existing.image_url);
 
   return { success: true, message: "Project deleted" };
 }
