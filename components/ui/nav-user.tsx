@@ -19,8 +19,9 @@ import {
 import { User } from "@supabase/supabase-js";
 import { createClient } from "@/utils/supabase/client";
 import { useRouter } from "next/navigation";
+import { ROLE_LABELS, type Role } from "@/lib/roles";
 
-export function NavUser({ user }: { user: User | null }) {
+export function NavUser({ user, role }: { user: User | null; role?: Role }) {
   const { isMobile } = useSidebar();
   const router = useRouter();
   const supabase = createClient();
@@ -32,9 +33,13 @@ export function NavUser({ user }: { user: User | null }) {
       return;
     }
 
-    router.push("/");
+    router.push("/login");
     router.refresh();
   }
+
+  const displayName =
+    (user?.user_metadata?.full_name as string | undefined) ||
+    (role ? ROLE_LABELS[role] : "Staff");
 
   return (
     <SidebarMenu>
@@ -48,15 +53,15 @@ export function NavUser({ user }: { user: User | null }) {
               <Avatar className="h-8 w-8 rounded-lg">
                 <AvatarImage
                   src={user?.user_metadata?.avatar_url}
-                  alt={user?.user_metadata?.full_name}
+                  alt={displayName}
                 />
                 <AvatarFallback className="rounded-lg">PD</AvatarFallback>
               </Avatar>
               <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">
-                  {user?.user_metadata?.full_name}
+                <span className="truncate font-medium">{displayName}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {role ? ROLE_LABELS[role] : user?.email}
                 </span>
-                <span className="truncate text-xs">{user?.email}</span>
               </div>
               <ChevronsUpDown className="ml-auto size-4" />
             </SidebarMenuButton>
@@ -72,15 +77,18 @@ export function NavUser({ user }: { user: User | null }) {
                 <Avatar className="h-8 w-8 rounded-lg">
                   <AvatarImage
                     src={user?.user_metadata?.avatar_url}
-                    alt={user?.user_metadata?.full_name}
+                    alt={displayName}
                   />
                   <AvatarFallback className="rounded-lg">PD</AvatarFallback>
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">
-                    {user?.user_metadata?.full_name}
-                  </span>
+                  <span className="truncate font-medium">{displayName}</span>
                   <span className="truncate text-xs">{user?.email}</span>
+                  {role && (
+                    <span className="truncate text-[11px] text-primary">
+                      {ROLE_LABELS[role]}
+                    </span>
+                  )}
                 </div>
               </div>
             </DropdownMenuLabel>

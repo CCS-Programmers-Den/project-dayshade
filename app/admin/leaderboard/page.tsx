@@ -1,72 +1,46 @@
-import LeaderboardView from "@/components/views/leaderboard-view";
+import { redirect } from "next/navigation";
+import { getCurrentStaff } from "@/lib/auth";
+import { canAccessModule } from "@/lib/roles";
 import {
-  Card,
-  CardHeader,
-  CardContent,
-  CardDescription,
-  CardTitle,
-} from "@/components/ui/card";
-import FileUploadForms from "@/components/sections/admin/leaderboards/FileUploadForms";
-import { getEntries } from "@/lib/data/leaderboard-queries";
+  getEntries,
+  getLeaderboards,
+} from "@/lib/data/leaderboard-queries";
+import LeaderboardsAdmin from "@/components/sections/admin/leaderboards/LeaderboardsAdmin";
 
-export default async function LeaderboardPage() {
-  const entries = await getEntries().catch(() => []);
-  const totalPoints = entries.reduce((sum, e) => sum + (Number(e.points) || 0), 0);
+export default async function LeaderboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ board?: string }>;
+}) {
+  const staff = await getCurrentStaff();
+  if (!staff) redirect("/login");
+  if (!canAccessModule(staff.role, "leaderboard", staff.permissions)) redirect("/admin");
+
+  const { board: requestedBoardId } = await searchParams;
+  const { boards, multiBoardReady } = await getLeaderboards();
+  const selectedBoard =
+    boards.find((b) => b.id === requestedBoardId) ??
+    boards.find((b) => b.is_active) ??
+    boards[0] ?? {
+      id: "legacy",
+      slug: "default",
+      title: "PD x CSC Toot Leaderboards",
+      description: null,
+      is_active: true,
+      created_at: new Date(0).toISOString(),
+      updated_at: new Date(0).toISOString(),
+    };
+
+  const entries = await getEntries(
+    multiBoardReady && selectedBoard.id !== "legacy" ? selectedBoard.id : undefined
+  ).catch(() => []);
 
   return (
-    <div className="container mx-auto py-10 space-y-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold tracking-tight">
-          PD x CSC Toot Leaderboards
-        </h1>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Update Leaderboard</CardTitle>
-            <CardDescription>
-              Upload new leaderboard data or refresh the current standings
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <FileUploadForms />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Statistics</CardTitle>
-            <CardDescription>
-              Quick overview of the leaderboard statistics
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 gap-4 text-center">
-              <div className="space-y-1">
-                <p className="text-2xl font-bold">{entries.length}</p>
-                <p className="text-sm text-muted-foreground">Total Players</p>
-              </div>
-              <div className="space-y-1">
-                <p className="text-2xl font-bold">{totalPoints}</p>
-                <p className="text-sm text-muted-foreground">Total Points</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Current Standings</CardTitle>
-          <CardDescription>
-            Live leaderboard showing current player rankings
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LeaderboardView />
-        </CardContent>
-      </Card>
-    </div>
+    <LeaderboardsAdmin
+      boards={boards}
+      selectedBoard={selectedBoard}
+      entries={entries}
+      multiBoardReady={multiBoardReady}
+    />
   );
 }

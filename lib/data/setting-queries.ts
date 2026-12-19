@@ -1,8 +1,23 @@
 "use server";
 
 import { createClient } from "@/utils/supabase/server";
-import { requireAdmin } from "@/lib/auth";
+import { getCurrentStaff, requirePermission } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
+import type { Permission, Role } from "@/lib/roles";
+
+async function getMyStaffAccess(): Promise<{
+  role: Role | null;
+  permissions: Permission[];
+}> {
+  const staff = await getCurrentStaff();
+  return { role: staff?.role ?? null, permissions: staff?.permissions ?? [] };
+}
+
+async function getMyStaffRole(): Promise<Role | null> {
+  const staff = await getCurrentStaff();
+  return staff?.role ?? null;
+}
 
 async function getRecruitmentStatus(): Promise<{ is_open_recruitment: boolean }> {
   try {
@@ -26,11 +41,12 @@ async function getRecruitmentStatus(): Promise<{ is_open_recruitment: boolean }>
 }
 
 async function updateRecruitmentStatus(isOpen: boolean) {
-  const supabase = await requireAdmin();
+  const actor = await requirePermission("recruitment.toggle");
+  const nextValue = isOpen === true;
 
-  const { error } = await supabase
+  const { error } = await actor.supabase
     .from("settings")
-    .update({ is_open_recruitment: isOpen === true })
+    .update({ is_open_recruitment: nextValue })
     .eq("id", 1);
 
   if (error) {
@@ -38,8 +54,15 @@ async function updateRecruitmentStatus(isOpen: boolean) {
     throw new Error("Failed to update recruitment status");
   }
 
+  await logAudit(actor, {
+    action: "recruitment.toggle",
+    entityType: "settings",
+    entityId: "1",
+    details: { is_open_recruitment: nextValue },
+  });
+
   revalidatePath("/admin");
   return { success: true };
 }
 
-export { getRecruitmentStatus, updateRecruitmentStatus };
+export { getMyStaffAccess, getMyStaffRole, getRecruitmentStatus, updateRecruitmentStatus };

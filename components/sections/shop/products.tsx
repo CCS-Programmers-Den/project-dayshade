@@ -1,8 +1,8 @@
 import { GlassContainer } from "@/components/shared/glass-container";
 import ProductsClient from "./products-client";
-import type { Product } from "@/lib/products/queries";
+import type { Product, ProductStatus } from "@/lib/products/queries";
 
-export type ProductCategoryType = "shirts" | "hoodies" | "lanyards";
+export type ProductCategoryType = string;
 
 export interface ProductItem {
     id: string;
@@ -10,8 +10,11 @@ export interface ProductItem {
     description?: string;
     imageSrc?: string;
     price?: string | number;
-    featuredOrder?: number | null; // If null, it's not featured
+    featuredOrder?: number | null;
     category?: ProductCategoryType;
+    stock?: number;
+    status?: ProductStatus;
+    sizes?: string[];
 }
 
 export interface ProductsProps {
@@ -21,7 +24,6 @@ export interface ProductsProps {
 export default function Products({
     products,
 }: ProductsProps) {
-    // Single pass: split into featured and catalog (js-combine-iterations)
     const featuredProducts: ProductItem[] = [];
     const catalogProducts: ProductItem[] = [];
 
@@ -38,14 +40,12 @@ export default function Products({
     return (
         <GlassContainer className="p-4 sm:p-6 md:p-10 w-full overflow-hidden">
             <div className="w-full flex flex-col items-center">
-                {/* Section Header */}
                 <div className="flex flex-col items-center mb-6 md:mb-10">
                     <h1 className="text-white font-bold text-2xl md:text-4xl leading-tight text-center">
                         All Products
                     </h1>
                 </div>
 
-                {/* Interactive section — client boundary */}
                 <ProductsClient
                     featuredProducts={featuredProducts}
                     catalogProducts={catalogProducts}
@@ -64,5 +64,8 @@ export function toProductItem(product: Product): ProductItem {
         price: product.price ?? undefined,
         featuredOrder: product.featured_order,
         category: product.category,
+        stock: product.stock,
+        status: product.status,
+        sizes: product.sizes,
     };
 }

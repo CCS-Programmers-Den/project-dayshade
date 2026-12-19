@@ -1,15 +1,17 @@
 "use server";
 
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { removeImage } from "@/lib/storage";
 
 export async function deleteProject(id: string) {
-  const supabase = await requireAdmin();
+  const actor = await requirePermission("projects.delete");
+  const { supabase } = actor;
   if (typeof id !== "string" || !id.trim()) throw new Error("Invalid project ID");
 
   const { data: existing, error: fetchError } = await supabase
     .from("projects")
-    .select("image_url")
+    .select("title, image_url")
     .eq("id", id)
     .single();
 
@@ -29,6 +31,13 @@ export async function deleteProject(id: string) {
   }
 
   if (existing?.image_url) await removeImage(supabase, existing.image_url);
+
+  await logAudit(actor, {
+    action: "project.delete",
+    entityType: "project",
+    entityId: id,
+    details: { title: existing?.title ?? id },
+  });
 
   return { success: true, message: "Project deleted" };
 }

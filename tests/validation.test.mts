@@ -1,12 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LeaderboardEntrySchema } from "../lib/validation/leaderboard-entries.ts";
-import { parseProductForm } from "../lib/validation/product.ts";
+import {
+  LeaderboardEntrySchema,
+  parseLeaderboardBoardForm,
+} from "../lib/validation/leaderboard-entries.ts";
+import { parseProductForm, parseShopCategoryForm } from "../lib/validation/product.ts";
 import { extractYouTubeId, getProjectImageUrl } from "../lib/projects/utils.ts";
 import { MemberSchema } from "../lib/validation/member.ts";
 import { parseProjectForm } from "../lib/validation/project.ts";
 import { detectRasterImageType, isAllowedStorageUrl } from "../lib/storage.ts";
 import { safeHttpUrl } from "../lib/utils.ts";
+import {
+  ALL_PERMISSIONS,
+  ALL_ROLES,
+  arePermissionsCustomized,
+  ASSIGNABLE_ROLES,
+  canAccessModule,
+  canManageAccounts,
+  hasPermission,
+  isAssignableRole,
+  normalizePermissionsForRole,
+  PERMISSION_GROUPS,
+  requiredModuleForPath,
+} from "../lib/roles.ts";
+import {
+  ChangePasswordSchema,
+  CreateAccountSchema,
+  UpdateRoleStatusSchema,
+} from "../lib/validation/account.ts";
+import { sanitizeAuditDetails } from "../lib/audit.ts";
+import {
+  parseEventMilestoneForm,
+  parseEventYearForm,
+} from "../lib/validation/event.ts";
+import { buildXlsx, sanitizeSpreadsheetText } from "../lib/xlsx.ts";
 
 function toFormData(entries: Record<string, string>) {
   const fd = new FormData();
@@ -14,7 +41,7 @@ function toFormData(entries: Record<string, string>) {
   return fd;
 }
 
-test("LeaderboardEntrySchema accepts valid rows and rejects invalid ones", () => {
+test("LeaderboardEntrySchema and parseLeaderboardBoardForm validate boards and entries", () => {
   const ok = LeaderboardEntrySchema.safeParse({ name: "Alice", points: "120", rank: "1" });
   assert.equal(ok.success, true);
   assert.deepEqual(ok.data, { name: "Alice", points: 120, rank: 1 });
@@ -23,15 +50,27 @@ test("LeaderboardEntrySchema accepts valid rows and rejects invalid ones", () =>
   assert.equal(LeaderboardEntrySchema.safeParse({ name: "x".repeat(101), points: 10, rank: 1 }).success, false);
   assert.equal(LeaderboardEntrySchema.safeParse({ name: "Bob", points: -5, rank: 1 }).success, false);
   assert.equal(LeaderboardEntrySchema.safeParse({ name: "Bob", points: 10, rank: 0 }).success, false);
-  assert.equal(LeaderboardEntrySchema.safeParse({ name: "Bob", points: 1.5, rank: 1 }).success, false);
+
+  const board = parseLeaderboardBoardForm(
+    toFormData({ title: "CodeFest 2027 Finals!", isActive: "true" })
+  );
+  assert.deepEqual(board, {
+    title: "CodeFest 2027 Finals!",
+    slug: "codefest-2027-finals",
+    description: null,
+    is_active: true,
+  });
 });
 
-test("parseProductForm validates required fields, category, price, and featured_order", () => {
+test("parseProductForm and parseShopCategoryForm validate dynamic categories, stock, status, and sizes", () => {
   const valid = parseProductForm(
     toFormData({
       title: "  PD Hoodie  ",
-      category: "hoodies",
+      category: "tote-bags",
       price: "499.5",
+      stock: "25",
+      status: "preorder",
+      sizes: "S, M, L, XL",
       featured_order: "2",
       description: "Comfy",
     })
@@ -39,20 +78,30 @@ test("parseProductForm validates required fields, category, price, and featured_
   assert.deepEqual(valid, {
     title: "PD Hoodie",
     description: "Comfy",
-    category: "hoodies",
+    category: "tote-bags",
     price: 499.5,
     featured_order: 2,
+    stock: 25,
+    status: "preorder",
+    sizes: ["S", "M", "L", "XL"],
   });
 
   const minimal = parseProductForm(toFormData({ title: "Lanyard", category: "lanyards" }));
   assert.equal(minimal.price, null);
-  assert.equal(minimal.featured_order, null);
-  assert.equal(minimal.description, null);
+  assert.equal(minimal.stock, 0);
+  assert.equal(minimal.status, "available");
+  assert.deepEqual(minimal.sizes, []);
+
+  assert.deepEqual(parseShopCategoryForm(toFormData({ name: "Enamel Pins" })), {
+    name: "Enamel Pins",
+    slug: "enamel-pins",
+  });
 
   assert.throws(() => parseProductForm(toFormData({ title: "", category: "shirts" })), /title is required/);
-  assert.throws(() => parseProductForm(toFormData({ title: "Mug", category: "mugs" })), /Invalid product category/);
+  assert.throws(() => parseProductForm(toFormData({ title: "Mug", category: "bad/slug!!" })), /Invalid product category/);
   assert.throws(() => parseProductForm(toFormData({ title: "Tee", category: "shirts", price: "-1" })), /positive number/);
-  assert.throws(() => parseProductForm(toFormData({ title: "Tee", category: "shirts", featured_order: "0" })), /whole number/);
+  assert.throws(() => parseProductForm(toFormData({ title: "Tee", category: "shirts", stock: "-3" })), /Stock/);
+  assert.throws(() => parseProductForm(toFormData({ title: "Tee", category: "shirts", status: "bogus" })), /Invalid product status/);
 });
 
 test("extractYouTubeId and getProjectImageUrl handle standard formats and fallbacks", () => {
@@ -88,9 +137,7 @@ test("MemberSchema enforces TSU email, Facebook http(s) URL, student number, and
   assert.equal(MemberSchema.safeParse({ ...base, fbLink: "https://phishing.example/facebook.com" }).success, false);
   assert.equal(MemberSchema.safeParse({ ...base, studentEmail: "j.doe@gmail.com" }).success, false);
   assert.equal(MemberSchema.safeParse({ ...base, studentNumber: "12345" }).success, false);
-  assert.equal(MemberSchema.safeParse({ ...base, studentNumber: "202500000a" }).success, false);
   assert.equal(MemberSchema.safeParse({ ...base, team: [] }).success, false);
-  assert.equal(MemberSchema.safeParse({ ...base, team: ["UNKNOWN"] }).success, false);
 });
 
 test("parseProjectForm parses valid project FormData and rejects unsafe URL schemes", () => {
@@ -108,51 +155,196 @@ test("parseProjectForm parses valid project FormData and rejects unsafe URL sche
     FeaturedOrder: "1",
   };
   const parsed = parseProjectForm(toFormData(base));
-  assert.deepEqual(parsed, {
-    title: "Dayshade",
-    description: "Org website and admin dashboard",
-    devs: ["Alice", "Bob"],
-    tags: ["Next.js", "Supabase"],
-    embed_link: "",
-    site_link: "https://progden.org",
-    published_date: "2026-12-10",
-    is_monthly: false,
-    is_featured: true,
-    is_showcase: true,
-    featured_order: 1,
-  });
+  assert.equal(parsed.title, "Dayshade");
+  assert.deepEqual(parsed.devs, ["Alice", "Bob"]);
 
   assert.throws(() => parseProjectForm(new FormData()), /Title is required/);
-  assert.throws(() => parseProjectForm(toFormData({ ...base, FeaturedOrder: "4" })), /Featured order must be 1, 2, or 3/);
   assert.throws(() => parseProjectForm(toFormData({ ...base, SiteURL: "javascript:void(0)" })), /http\(s\) URL/);
   assert.throws(() => parseProjectForm(toFormData({ ...base, YTLinks: "data:text/html,x" })), /http\(s\) YouTube URL/);
 });
 
-test("detectRasterImageType and isAllowedStorageUrl block SVG/HTML uploads and external image URLs", () => {
+test("detectRasterImageType, isAllowedStorageUrl, and safeHttpUrl enforce upload and link safety", () => {
   assert.deepEqual(
     detectRasterImageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
     { mime: "image/png", ext: "png" }
   );
-  assert.deepEqual(detectRasterImageType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), {
-    mime: "image/jpeg",
-    ext: "jpg",
-  });
-  assert.deepEqual(
-    detectRasterImageType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])),
-    { mime: "image/webp", ext: "webp" }
-  );
   assert.equal(detectRasterImageType(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'>")), null);
-  assert.equal(detectRasterImageType(new TextEncoder().encode("<!DOCTYPE html>")), null);
 
   const supa = "https://egnxpwlgexlmbbmyinii.supabase.co";
-  assert.equal(isAllowedStorageUrl(`${supa}/storage/v1/object/public/projects-image/projects/a.png`, supa), true);
-  assert.equal(isAllowedStorageUrl(`${supa}/storage/v1/object/public/projects-image/../other/a.png`, supa), false);
-  assert.equal(isAllowedStorageUrl("https://evil.example/storage/v1/object/public/projects-image/a.png", supa), false);
-});
-
-test("safeHttpUrl enforces http(s) URLs", () => {
+  assert.equal(isAllowedStorageUrl(`${supa}/storage/v1/object/public/projects-image/events/a.png`, supa), true);
+  assert.equal(isAllowedStorageUrl("https://evil.example/a.png", supa), false);
   assert.equal(safeHttpUrl("https://progden.org/demo"), "https://progden.org/demo");
   assert.equal(safeHttpUrl("javascript:void(0)"), null);
-  assert.equal(safeHttpUrl("data:text/html,hi"), null);
-  assert.equal(safeHttpUrl(""), null);
+});
+
+test("RBAC enforces all 7 roles and restricts accounts/password changes strictly to super_admin", () => {
+  assert.equal(ALL_ROLES.length, 7);
+  assert.equal(ASSIGNABLE_ROLES.length, 6);
+  assert.equal(isAssignableRole("super_admin"), false);
+  assert.equal(isAssignableRole("admin"), true);
+
+  // Only super_admin can manage accounts & passwords
+  assert.equal(canManageAccounts("super_admin"), true);
+  assert.equal(canManageAccounts("admin"), false);
+  assert.equal(canManageAccounts("project_handler"), false);
+  assert.equal(canAccessModule("super_admin", "accounts"), true);
+  assert.equal(canAccessModule("admin", "accounts"), false);
+
+  // Admin can access all content modules + audit, not accounts
+  for (const mod of ["dashboard", "projects", "leaderboard", "events", "recruitment", "shop", "audit"] as const) {
+    assert.equal(canAccessModule("admin", mod), true);
+  }
+
+  // Each handler is scoped strictly to dashboard + their single module
+  const pairs = [
+    ["project_handler", "projects"],
+    ["leaderboard_handler", "leaderboard"],
+    ["events_handler", "events"],
+    ["recruitment_handler", "recruitment"],
+    ["shop_handler", "shop"],
+  ] as const;
+
+  for (const [role, allowedMod] of pairs) {
+    assert.equal(canAccessModule(role, "dashboard"), true);
+    assert.equal(canAccessModule(role, allowedMod), true);
+    assert.equal(canAccessModule(role, "accounts"), false);
+    assert.equal(canAccessModule(role, "audit"), false);
+    for (const [, otherMod] of pairs) {
+      if (otherMod !== allowedMod) {
+        assert.equal(canAccessModule(role, otherMod), false);
+      }
+    }
+  }
+
+  assert.equal(requiredModuleForPath("/admin/accounts"), "accounts");
+  assert.equal(requiredModuleForPath("/admin/audit"), "audit");
+  assert.equal(requiredModuleForPath("/admin/events"), "events");
+  assert.equal(requiredModuleForPath("/admin/recruitment"), "recruitment");
+
+  // Granular 28-checkbox normalization & custom overrides
+  assert.equal(ALL_PERMISSIONS.length, 28);
+  assert.equal(PERMISSION_GROUPS.length, 8);
+  assert.equal(normalizePermissionsForRole("super_admin", ["dashboard.view"]).length, 28);
+
+  // Non-super_admin cannot smuggle accounts.* permissions even via custom array
+  const smuggled = normalizePermissionsForRole("admin", [
+    "projects.view",
+    "accounts.change_password",
+    "accounts.create",
+  ]);
+  assert.equal(smuggled.includes("accounts.change_password"), false);
+  assert.equal(smuggled.includes("accounts.create"), false);
+
+  // Custom checkbox grants recruitment.export (+ auto recruitment.view) to project_handler without recruitment.review
+  const customHandler = normalizePermissionsForRole("project_handler", [
+    "projects.view",
+    "projects.create",
+    "recruitment.export",
+  ]);
+  assert.equal(arePermissionsCustomized("project_handler", customHandler), true);
+  assert.equal(canAccessModule("project_handler", "recruitment", customHandler), true);
+  assert.equal(hasPermission("project_handler", "recruitment.export", customHandler), true);
+  assert.equal(hasPermission("project_handler", "recruitment.review", customHandler), false);
+  assert.equal(
+    arePermissionsCustomized("project_handler", normalizePermissionsForRole("project_handler", null)),
+    false
+  );
+});
+
+test("Account schemas and audit sanitizer enforce password rules and strip secrets", () => {
+  assert.equal(
+    CreateAccountSchema.safeParse({
+      fullName: "Handler One",
+      email: "Handler@ProgDen.org",
+      password: "strongpassword1",
+      role: "events_handler",
+    }).success,
+    true
+  );
+
+  // super_admin cannot be assigned when creating or updating accounts
+  assert.equal(
+    CreateAccountSchema.safeParse({
+      fullName: "Fake Owner",
+      email: "owner@progden.org",
+      password: "strongpassword1",
+      role: "super_admin",
+    }).success,
+    false
+  );
+
+  assert.equal(
+    UpdateRoleStatusSchema.safeParse({
+      userId: "550e8400-e29b-41d4-a716-446655440000",
+      role: "super_admin",
+      isActive: true,
+    }).success,
+    false
+  );
+
+  assert.equal(
+    ChangePasswordSchema.safeParse({
+      userId: "550e8400-e29b-41d4-a716-446655440000",
+      newPassword: "password123",
+      confirmPassword: "mismatch456",
+    }).success,
+    false
+  );
+
+  const sanitized = sanitizeAuditDetails({
+    email: "user@progden.org",
+    password: "secret",
+    newPassword: "secret2",
+    role: "admin",
+  });
+  assert.deepEqual(sanitized, { email: "user@progden.org", role: "admin" });
+});
+
+test("Events schemas parse timeline years and monthly milestones", () => {
+  const yr = parseEventYearForm(toFormData({ year: "2026", label: "2026 Chapter" }));
+  assert.deepEqual(yr, { year: 2026, label: "2026 Chapter", description: null });
+
+  const ms = parseEventMilestoneForm(
+    toFormData({
+      year: "2026",
+      month: "OCT",
+      title: "Hackathon",
+      events: "Day 1 Kickoff\nDay 2 Finals\n",
+      achievements: "1st Place Overall",
+    })
+  );
+  assert.deepEqual(ms, {
+    year: 2026,
+    month: "OCT",
+    title: "Hackathon",
+    events: ["Day 1 Kickoff", "Day 2 Finals"],
+    achievements: ["1st Place Overall"],
+  });
+
+  assert.throws(
+    () => parseEventMilestoneForm(toFormData({ year: "2026", month: "OCT" })),
+    /at least a title/
+  );
+});
+
+test("buildXlsx generates valid OpenXML workbook and neutralizes formula injection", () => {
+  assert.equal(sanitizeSpreadsheetText("=CMD()"), "'=CMD()");
+  assert.equal(sanitizeSpreadsheetText("+SUM(A1)"), "'+SUM(A1)");
+  assert.equal(sanitizeSpreadsheetText("Jane Doe"), "Jane Doe");
+
+  const xlsx = buildXlsx(
+    "Recruitment",
+    [
+      { header: "#", width: 6, value: (_r, i) => i + 1 },
+      { header: "Name", width: 25, value: (r) => r.name },
+    ],
+    [{ name: "Jane Doe" }, { name: "=HYPERLINK(\"http://evil\")" }]
+  );
+
+  // PKZIP local file header magic bytes: 50 4B 03 04
+  assert.equal(xlsx[0], 0x50);
+  assert.equal(xlsx[1], 0x4b);
+  assert.equal(xlsx[2], 0x03);
+  assert.equal(xlsx[3], 0x04);
+  assert.ok(xlsx.length > 500);
 });

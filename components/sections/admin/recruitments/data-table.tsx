@@ -20,6 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import { Download } from "lucide-react";
 import * as React from "react";
 import { Input } from "@/components/ui/input";
 import {
@@ -141,6 +142,30 @@ export function DataTable<TData, TValue>({
             <SelectItem value="rejected">Rejected</SelectItem>
           </SelectContent>
         </Select>
+
+        <Button
+          type="button"
+          variant="outline"
+          className="ml-auto"
+          onClick={() => {
+            const params = new URLSearchParams();
+            const q = (table.getColumn("name")?.getFilterValue() as string) ?? "";
+            const course = (table.getColumn("course")?.getFilterValue() as string) ?? "";
+            const year = (table.getColumn("year")?.getFilterValue() as string) ?? "";
+            const team = (table.getColumn("team")?.getFilterValue() as string) ?? "";
+            const status = (table.getColumn("status")?.getFilterValue() as string) ?? "";
+            if (q) params.set("q", q);
+            if (course) params.set("course", course);
+            if (year) params.set("year", year);
+            if (team) params.set("team", team);
+            if (status) params.set("status", status);
+            const qs = params.toString();
+            window.location.href = `/api/admin/recruitment/export${qs ? `?${qs}` : ""}`;
+          }}
+        >
+          <Download className="mr-2 h-4 w-4" />
+          Export Excel (.xlsx)
+        </Button>
       </div>
       <div className="overflow-hidden rounded-md border">
         <Table>

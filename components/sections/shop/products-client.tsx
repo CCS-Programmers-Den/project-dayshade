@@ -53,6 +53,9 @@ export default function ProductsClient({
                                     description={product.description}
                                     imageSrc={product.imageSrc}
                                     price={product.price}
+                                    category={product.category}
+                                    status={product.status}
+                                    sizes={product.sizes}
                                 />
                             </motion.div>
                         ))}
@@ -77,6 +80,9 @@ export default function ProductsClient({
                                 title={product.title}
                                 imageSrc={product.imageSrc}
                                 price={product.price}
+                                category={product.category}
+                                status={product.status}
+                                sizes={product.sizes}
                             />
                         </motion.div>
                     ))}

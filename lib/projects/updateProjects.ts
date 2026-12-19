@@ -1,12 +1,14 @@
 "use server";
 
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { uploadImage, removeImage, isAllowedStorageUrl } from "@/lib/storage";
 import { parseProjectForm } from "@/lib/validation/project";
 import { assertFeaturedSlot, unsetOtherShowcases } from "@/lib/projects/rules";
 
 export async function updateProject(id: string, formData: FormData) {
-  const supabase = await requireAdmin();
+  const actor = await requirePermission("projects.edit");
+  const { supabase } = actor;
   if (typeof id !== "string" || !id.trim()) throw new Error("Invalid project ID");
   const project = parseProjectForm(formData);
 
@@ -52,6 +54,13 @@ export async function updateProject(id: string, formData: FormData) {
   if (project.is_showcase) {
     await unsetOtherShowcases(supabase, id);
   }
+
+  await logAudit(actor, {
+    action: "project.update",
+    entityType: "project",
+    entityId: id,
+    details: { title: project.title, is_featured: project.is_featured, is_showcase: project.is_showcase },
+  });
 
   return updated;
 }

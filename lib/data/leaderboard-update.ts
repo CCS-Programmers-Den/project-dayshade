@@ -1,8 +1,12 @@
 "use server";
 
-import { LeaderboardEntrySchema } from "../validation/leaderboard-entries";
+import {
+  LeaderboardEntrySchema,
+  parseLeaderboardBoardForm,
+} from "../validation/leaderboard-entries";
 import { parse } from "csv-parse/sync";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 
 const MAX_CSV_BYTES = 512 * 1024;
@@ -47,7 +51,11 @@ const checkCSV = async (file: File): Promise<LeaderboardCheckResult> => {
   records.forEach((row: any, i: number) => {
     const result = LeaderboardEntrySchema.safeParse(row);
     if (result.success) {
-      validated.push(result.data);
+      validated.push({
+        name: result.data.name,
+        points: result.data.points,
+        rank: result.data.rank,
+      });
     } else {
       errors.push(
         `Row ${i + 1} invalid: ${result.error.issues
@@ -65,10 +73,12 @@ const checkCSV = async (file: File): Promise<LeaderboardCheckResult> => {
   };
 };
 
-const updateLeaderboards = async (
-  file: File
-): Promise<{ validation: LeaderboardCheckResult; db: any }> => {
-  const supabase = await requireAdmin();
+export async function updateLeaderboards(
+  file: File,
+  leaderboardId?: string
+): Promise<{ validation: LeaderboardCheckResult; db: any }> {
+  const actor = await requirePermission("leaderboard.upload_csv");
+  const { supabase } = actor;
   const result = await checkCSV(file);
 
   if (!result.success) {
@@ -77,45 +87,267 @@ const updateLeaderboards = async (
     );
   }
 
-  // Back up current rows so a failed insert can restore them.
-  // shortcut: not atomic (no DB transaction), move into a Postgres RPC if concurrent uploads become a thing.
-  const { data: oldRows, error: fetchError } = await supabase
-    .from("leaderboard_entries")
-    .select("*");
+  const scopedId = leaderboardId && leaderboardId !== "legacy" ? leaderboardId : null;
+
+  // Prefer atomic Postgres RPC transaction when multi-leaderboard migration is applied.
+  if (scopedId) {
+    const { data: rpcCount, error: rpcError } = await supabase.rpc(
+      "replace_leaderboard_entries",
+      {
+        p_leaderboard_id: scopedId,
+        p_entries: result.data,
+      }
+    );
+
+    if (!rpcError) {
+      await logAudit(actor, {
+        action: "leaderboard.upload_csv",
+        entityType: "leaderboard",
+        entityId: scopedId,
+        details: { rows: result.count },
+      });
+      revalidatePath("/admin/leaderboard");
+      revalidatePath("/leaderboard");
+      return { validation: result, db: rpcCount };
+    }
+    console.warn("RPC replace_leaderboard_entries unavailable, using fallback:", rpcError.message);
+  }
+
+  // Fallback pre-RPC backup + replace
+  let oldQuery = supabase.from("leaderboard_entries").select("*");
+  if (scopedId) oldQuery = oldQuery.eq("leaderboard_id", scopedId);
+  const { data: oldRows, error: fetchError } = await oldQuery;
 
   if (fetchError) {
     console.error("Failed to read leaderboard:", fetchError.message);
     throw new Error("Failed to read current leaderboard.");
   }
 
-  const { error: deleteError } = await supabase
-    .from("leaderboard_entries")
-    .delete()
-    .not("id", "is", null);
+  let delQuery = supabase.from("leaderboard_entries").delete();
+  delQuery = scopedId
+    ? delQuery.eq("leaderboard_id", scopedId)
+    : delQuery.not("id", "is", null);
 
+  const { error: deleteError } = await delQuery;
   if (deleteError) {
     console.error("Failed to clear leaderboard:", deleteError.message);
     throw new Error("Failed to clear leaderboard.");
   }
 
+  const rowsToInsert = scopedId
+    ? result.data.map((r) => ({ ...r, leaderboard_id: scopedId }))
+    : result.data;
+
   const { data, error } = await supabase
     .from("leaderboard_entries")
-    .insert(result.data);
+    .insert(rowsToInsert);
 
   if (error) {
     console.error("Leaderboard insert failed:", error.message);
     if (oldRows?.length) {
-      const { error: restoreError } = await supabase
-        .from("leaderboard_entries")
-        .insert(oldRows);
-      if (restoreError) console.error("Failed to restore leaderboard:", restoreError.message);
+      await supabase.from("leaderboard_entries").insert(oldRows);
     }
     throw new Error("Failed to save leaderboard entries.");
   }
 
+  await logAudit(actor, {
+    action: "leaderboard.upload_csv",
+    entityType: "leaderboard",
+    entityId: scopedId ?? "legacy",
+    details: { rows: result.count },
+  });
+
   revalidatePath("/admin/leaderboard");
   revalidatePath("/leaderboard");
   return { validation: result, db: data };
-};
+}
 
-export { updateLeaderboards };
+export async function createLeaderboard(
+  formData: FormData
+): Promise<{ error?: string; id?: string }> {
+  try {
+    const actor = await requirePermission("leaderboard.manage_boards");
+    const board = parseLeaderboardBoardForm(formData);
+
+    if (board.is_active) {
+      await actor.supabase
+        .from("leaderboards")
+        .update({ is_active: false })
+        .eq("is_active", true);
+    }
+
+    const { data, error } = await actor.supabase
+      .from("leaderboards")
+      .insert(board)
+      .select("id")
+      .single();
+
+    if (error) {
+      if (error.code === "23505") {
+        return { error: "A leaderboard with that slug already exists." };
+      }
+      console.error("createLeaderboard error:", error.message);
+      return { error: "Failed to create leaderboard. Apply the SQL migration first." };
+    }
+
+    await logAudit(actor, {
+      action: "leaderboard.create",
+      entityType: "leaderboard",
+      entityId: data.id,
+      details: { title: board.title, slug: board.slug, is_active: board.is_active },
+    });
+
+    revalidatePath("/admin/leaderboard");
+    revalidatePath("/leaderboard");
+    return { id: data.id };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Failed to create leaderboard" };
+  }
+}
+
+export async function setActiveLeaderboard(
+  boardId: string
+): Promise<{ error?: string }> {
+  try {
+    const actor = await requirePermission("leaderboard.manage_boards");
+    if (!boardId || boardId === "legacy") return { error: "Invalid leaderboard ID" };
+
+    await actor.supabase
+      .from("leaderboards")
+      .update({ is_active: false })
+      .eq("is_active", true)
+      .neq("id", boardId);
+
+    const { error } = await actor.supabase
+      .from("leaderboards")
+      .update({ is_active: true, updated_at: new Date().toISOString() })
+      .eq("id", boardId);
+
+    if (error) {
+      console.error("setActiveLeaderboard error:", error.message);
+      return { error: "Failed to activate leaderboard" };
+    }
+
+    await logAudit(actor, {
+      action: "leaderboard.set_active",
+      entityType: "leaderboard",
+      entityId: boardId,
+    });
+
+    revalidatePath("/admin/leaderboard");
+    revalidatePath("/leaderboard");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Failed to activate leaderboard" };
+  }
+}
+
+export async function deleteLeaderboard(
+  boardId: string
+): Promise<{ error?: string }> {
+  try {
+    const actor = await requirePermission("leaderboard.manage_boards");
+    if (!boardId || boardId === "legacy") return { error: "Invalid leaderboard ID" };
+
+    const { error } = await actor.supabase
+      .from("leaderboards")
+      .delete()
+      .eq("id", boardId);
+
+    if (error) {
+      console.error("deleteLeaderboard error:", error.message);
+      return { error: "Failed to delete leaderboard" };
+    }
+
+    await logAudit(actor, {
+      action: "leaderboard.delete",
+      entityType: "leaderboard",
+      entityId: boardId,
+    });
+
+    revalidatePath("/admin/leaderboard");
+    revalidatePath("/leaderboard");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Failed to delete leaderboard" };
+  }
+}
+
+export async function addLeaderboardEntry(
+  formData: FormData
+): Promise<{ error?: string }> {
+  try {
+    const actor = await requirePermission("leaderboard.manage_entries");
+    const boardId = String(formData.get("leaderboardId") ?? "");
+    const parsed = LeaderboardEntrySchema.safeParse({
+      name: formData.get("name"),
+      points: formData.get("points"),
+      rank: formData.get("rank"),
+    });
+
+    if (!parsed.success) {
+      return { error: parsed.error.issues[0]?.message ?? "Invalid entry" };
+    }
+
+    const payload: Record<string, unknown> = {
+      name: parsed.data.name,
+      points: parsed.data.points,
+      rank: parsed.data.rank,
+      date_uploaded: new Date().toISOString(),
+    };
+    if (boardId && boardId !== "legacy") payload.leaderboard_id = boardId;
+
+    const { error } = await actor.supabase
+      .from("leaderboard_entries")
+      .insert(payload);
+
+    if (error) {
+      console.error("addLeaderboardEntry error:", error.message);
+      return { error: "Failed to add player entry" };
+    }
+
+    await logAudit(actor, {
+      action: "leaderboard.entry_add",
+      entityType: "leaderboard",
+      entityId: boardId || "legacy",
+      details: { name: parsed.data.name, rank: parsed.data.rank, points: parsed.data.points },
+    });
+
+    revalidatePath("/admin/leaderboard");
+    revalidatePath("/leaderboard");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Failed to add entry" };
+  }
+}
+
+export async function deleteLeaderboardEntry(
+  entryId: string
+): Promise<{ error?: string }> {
+  try {
+    const actor = await requirePermission("leaderboard.manage_entries");
+    if (!entryId) return { error: "Invalid entry ID" };
+
+    const { error } = await actor.supabase
+      .from("leaderboard_entries")
+      .delete()
+      .eq("id", entryId);
+
+    if (error) {
+      console.error("deleteLeaderboardEntry error:", error.message);
+      return { error: "Failed to delete entry" };
+    }
+
+    await logAudit(actor, {
+      action: "leaderboard.entry_delete",
+      entityType: "leaderboard",
+      entityId: entryId,
+    });
+
+    revalidatePath("/admin/leaderboard");
+    revalidatePath("/leaderboard");
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Failed to delete entry" };
+  }
+}

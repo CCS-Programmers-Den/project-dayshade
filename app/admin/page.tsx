@@ -7,7 +7,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Button } from '@/components/ui/button';
 import { Star, Film, Users, Trophy } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { getRecruitmentStatus, updateRecruitmentStatus } from '@/lib/data/setting-queries';
+import { getMyStaffAccess, getRecruitmentStatus, updateRecruitmentStatus } from '@/lib/data/setting-queries';
+import { canAccessModule, hasPermission, requiredModuleForPath, type Permission, type Role } from '@/lib/roles';
 import { getMembersStats } from '@/lib/members/getMembers';
 import { getLeaderboardStats } from '@/lib/data/leaderboard-queries';
 import { getProjectsStats } from '@/lib/projects/getProjects';
@@ -50,6 +51,8 @@ const AdminDashboard = () => {
   const router = useRouter();
   const [Active, isActive] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [role, setRole] = useState<Role | null>(null);
+  const [permissions, setPermissions] = useState<Permission[]>([]);
 
   // 🔹 Separate Mock Data Sets
   const [featuredProjects, setFeaturedProjects] = useState<any>(null);
@@ -61,8 +64,13 @@ const AdminDashboard = () => {
   useEffect(() => {
     const fetchRecruitmentStatus = async () => {
       try {
-        const { is_open_recruitment } = await getRecruitmentStatus();
+        const [{ is_open_recruitment }, access] = await Promise.all([
+          getRecruitmentStatus(),
+          getMyStaffAccess(),
+        ]);
         isActive(is_open_recruitment);
+        setRole(access.role);
+        setPermissions(access.permissions);
       } catch (error) {
         console.error("Failed to fetch recruitment status:", error);
         toast.error("Failed to load recruitment status");
@@ -192,7 +200,7 @@ const AdminDashboard = () => {
               id="recruitment"
               checked={Active}
               onCheckedChange={handleRecruitmentToggle}
-              disabled={loading}
+              disabled={loading || !hasPermission(role, 'recruitment.toggle', permissions)}
             />
             <Label htmlFor="recruitment">
               {loading ? 'Loading...' : Active ? 'Active' : 'Not Active'}
@@ -203,7 +211,13 @@ const AdminDashboard = () => {
 
       {/* Main Cards */}
       <main className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-6 p-4">
-        {uiCards.map((card) => {
+        {uiCards
+          .filter((card) => {
+            if (!role) return true;
+            const mod = requiredModuleForPath(card.button.route);
+            return !mod || canAccessModule(role, mod, permissions);
+          })
+          .map((card) => {
           const data = dataMap[card.id];
           return (
             <Card key={card.id}>

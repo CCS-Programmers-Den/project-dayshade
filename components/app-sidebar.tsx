@@ -19,27 +19,35 @@ import {
 } from "@/components/ui/sidebar";
 import { NavUser } from "./ui/nav-user";
 import { User } from "@supabase/supabase-js";
+import {
+  canAccessModule,
+  type AdminModule,
+  type Permission,
+  type Role,
+} from "@/lib/roles";
 
-const navMain = [
-  {
-    title: "PD Admin Panel",
-    url: "",
-    items: [
-      { title: "Dashboard", url: "/admin" },
-      { title: "Recruitment", url: "/admin/recruitment" },
-      { title: "Project", url: "/admin/project" },
-      { title: "Shop Products", url: "/admin/products" },
-      { title: "Leaderboard", url: "/admin/leaderboard" },
-    ],
-  },
+const navItems: { title: string; url: string; module: AdminModule }[] = [
+  { title: "Dashboard", url: "/admin", module: "dashboard" },
+  { title: "Recruitment", url: "/admin/recruitment", module: "recruitment" },
+  { title: "Projects", url: "/admin/project", module: "projects" },
+  { title: "Events", url: "/admin/events", module: "events" },
+  { title: "Shop Products", url: "/admin/products", module: "shop" },
+  { title: "Leaderboards", url: "/admin/leaderboard", module: "leaderboard" },
+  { title: "Audit Logs", url: "/admin/audit", module: "audit" },
+  { title: "Accounts & Roles", url: "/admin/accounts", module: "accounts" },
 ];
 
 type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   user: User | null;
+  role: Role;
+  permissions?: readonly Permission[];
 };
 
-export function AppSidebar({ user, ...props }: AppSidebarProps) {
+export function AppSidebar({ user, role, permissions, ...props }: AppSidebarProps) {
   const pathname = usePathname();
+  const allowedItems = navItems.filter((item) =>
+    canAccessModule(role, item.module, permissions)
+  );
 
   return (
     <Sidebar {...props}>
@@ -56,32 +64,30 @@ export function AppSidebar({ user, ...props }: AppSidebarProps) {
       </SidebarHeader>
 
       <SidebarContent>
-        {navMain.map((group) => (
-          <SidebarGroup key={group.title}>
-            <SidebarGroupLabel>{group.title}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map((item) => {
-                  const isActive =
-                    item.url === "/admin"
-                      ? pathname === item.url
-                      : pathname === item.url ||
-                        pathname.startsWith(item.url + "/");
-                  return (
-                    <SidebarMenuItem key={item.title}>
-                      <SidebarMenuButton asChild isActive={isActive}>
-                        <Link href={item.url}>{item.title}</Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
+        <SidebarGroup>
+          <SidebarGroupLabel>PD Admin Panel</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {allowedItems.map((item) => {
+                const isActive =
+                  item.url === "/admin"
+                    ? pathname === item.url
+                    : pathname === item.url ||
+                      pathname.startsWith(item.url + "/");
+                return (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild isActive={isActive}>
+                      <Link href={item.url}>{item.title}</Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <NavUser user={user} />
+        <NavUser user={user} role={role} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
