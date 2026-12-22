@@ -14,11 +14,6 @@ async function getMyStaffAccess(): Promise<{
   return { role: staff?.role ?? null, permissions: staff?.permissions ?? [] };
 }
 
-async function getMyStaffRole(): Promise<Role | null> {
-  const staff = await getCurrentStaff();
-  return staff?.role ?? null;
-}
-
 async function getRecruitmentStatus(): Promise<{ is_open_recruitment: boolean }> {
   try {
     const supabase = await createClient();
@@ -65,4 +60,4 @@ async function updateRecruitmentStatus(isOpen: boolean) {
   return { success: true };
 }
 
-export { getMyStaffAccess, getMyStaffRole, getRecruitmentStatus, updateRecruitmentStatus };
+export { getMyStaffAccess, getRecruitmentStatus, updateRecruitmentStatus };

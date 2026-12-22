@@ -47,31 +47,46 @@ export default function EventsAdmin({
   const [yearDesc, setYearDesc] = useState("");
 
   // Milestone form
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [msYear, setMsYear] = useState(
     String(years[0]?.year ?? new Date().getFullYear())
   );
   const [msMonth, setMsMonth] = useState<MonthCode>("JAN");
+  const [msDateLabel, setMsDateLabel] = useState("");
+  const [msEventType, setMsEventType] = useState("");
   const [msTitle, setMsTitle] = useState("");
   const [msEvents, setMsEvents] = useState("");
   const [msAchievements, setMsAchievements] = useState("");
+  const [msLinks, setMsLinks] = useState("");
   const [msExistingImage, setMsExistingImage] = useState<string | null>(null);
+  const [msClearImage, setMsClearImage] = useState(false);
   const [fileKey, setFileKey] = useState(0);
 
   function resetMilestoneForm() {
+    setEditingId(null);
+    setMsDateLabel("");
+    setMsEventType("");
     setMsTitle("");
     setMsEvents("");
     setMsAchievements("");
+    setMsLinks("");
     setMsExistingImage(null);
+    setMsClearImage(false);
     setFileKey((k) => k + 1);
   }
 
   function loadMilestone(m: EventMilestoneRow) {
+    setEditingId(m.id);
     setMsYear(String(m.year));
     setMsMonth(m.month);
+    setMsDateLabel(m.date_label ?? "");
+    setMsEventType(m.event_type ?? "");
     setMsTitle(m.title ?? "");
     setMsEvents((m.events ?? []).join("\n"));
     setMsAchievements((m.achievements ?? []).join("\n"));
+    setMsLinks((m.links ?? []).map((l) => `${l.label} | ${l.url}`).join("\n"));
     setMsExistingImage(m.image_url);
+    setMsClearImage(false);
     setFileKey((k) => k + 1);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -99,12 +114,17 @@ export default function EventsAdmin({
   function handleMilestoneSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    if (editingId) fd.set("id", editingId);
     fd.set("year", msYear);
     fd.set("month", msMonth);
+    fd.set("dateLabel", msDateLabel);
+    fd.set("eventType", msEventType);
     fd.set("title", msTitle);
     fd.set("events", msEvents);
     fd.set("achievements", msAchievements);
+    fd.set("links", msLinks);
     if (msExistingImage) fd.set("existingImage", msExistingImage);
+    if (msClearImage) fd.set("clearImage", "true");
 
     startTransition(async () => {
       const res = await saveEventMilestone(fd);
@@ -304,6 +324,27 @@ export default function EventsAdmin({
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
+                  <Label htmlFor="ms-date-label">Date Label (optional)</Label>
+                  <Input
+                    id="ms-date-label"
+                    value={msDateLabel}
+                    onChange={(e) => setMsDateLabel(e.target.value)}
+                    placeholder="e.g., OCT 17 or OCT 14–17"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ms-event-type">Event Type (optional)</Label>
+                  <Input
+                    id="ms-event-type"
+                    value={msEventType}
+                    onChange={(e) => setMsEventType(e.target.value)}
+                    placeholder="e.g., Weekly Session / Workshop"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
                   <Label htmlFor="ms-events">Events (one per line)</Label>
                   <Textarea
                     id="ms-events"
@@ -325,6 +366,19 @@ export default function EventsAdmin({
                 </div>
               </div>
 
+              <div className="space-y-1.5">
+                <Label htmlFor="ms-links">
+                  Facebook Post Links (one per line: <code>Label | https://facebook.com/...</code>)
+                </Label>
+                <Textarea
+                  id="ms-links"
+                  rows={3}
+                  value={msLinks}
+                  onChange={(e) => setMsLinks(e.target.value)}
+                  placeholder={"Session #01 | https://www.facebook.com/ccsprogrammersden/posts/..."}
+                />
+              </div>
+
               <div className="space-y-2">
                 <Label htmlFor="ms-image">Cover Image (PNG, JPEG, WebP · max 5MB)</Label>
                 {msExistingImage && (
@@ -340,7 +394,10 @@ export default function EventsAdmin({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => setMsExistingImage(null)}
+                      onClick={() => {
+                        setMsExistingImage(null);
+                        setMsClearImage(true);
+                      }}
                     >
                       Clear current image
                     </Button>

@@ -17,24 +17,14 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { User } from "@supabase/supabase-js";
-import { createClient } from "@/utils/supabase/client";
-import { useRouter } from "next/navigation";
+import { logout } from "@/app/(auth)/login/actions";
 import { ROLE_LABELS, type Role } from "@/lib/roles";
 
 export function NavUser({ user, role }: { user: User | null; role?: Role }) {
   const { isMobile } = useSidebar();
-  const router = useRouter();
-  const supabase = createClient();
 
   async function signOut() {
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      console.error("Error signing out:", error.message);
-      return;
-    }
-
-    router.push("/login");
-    router.refresh();
+    await logout();
   }
 
   const displayName =

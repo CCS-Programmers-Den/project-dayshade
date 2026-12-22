@@ -100,9 +100,12 @@ const AdminDashboard = () => {
     // Fetch all dynamic data from database
     const fetchDynamicData = async () => {
       try {
-        // Fetch projects stats
-        const projectsData = await getProjectsStats();
-        
+        const [projectsData, membersData, leaderboardData] = await Promise.all([
+          getProjectsStats(),
+          getMembersStats(),
+          getLeaderboardStats(),
+        ]);
+
         setFeaturedProjects({
           stat: { value: projectsData.totalProjects, label: 'total' },
           content: projectsData.featuredProjects.map(project => {
@@ -134,8 +137,6 @@ const AdminDashboard = () => {
             : { name: 'No showcase', devs: 'N/A' },
         });
 
-        // Fetch members stats
-        const membersData = await getMembersStats();
         const lastAppDate = membersData.lastApplicationDate 
           ? new Date(membersData.lastApplicationDate).toLocaleDateString('en-US', { 
               month: 'short', 
@@ -149,8 +150,6 @@ const AdminDashboard = () => {
           extra: { pending: membersData.pendingCount, lastApp: lastAppDate },
         });
 
-        // Fetch leaderboard stats
-        const leaderboardData = await getLeaderboardStats();
         const lastUpdate = leaderboardData.lastUpdate
           ? new Date(leaderboardData.lastUpdate).toLocaleDateString('en-US', {
               month: 'short',

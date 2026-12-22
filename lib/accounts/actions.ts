@@ -73,28 +73,9 @@ export async function listAdminAccounts(): Promise<{
       const adminClient = createAdminClient();
       const { data: usersData } = await adminClient.auth.admin.listUsers({ perPage: 200 });
       for (const u of usersData?.users ?? []) {
-        const metaPerms = Array.isArray(u.app_metadata?.permissions)
-          ? (u.app_metadata.permissions as string[])
-          : null;
         const existing = byId.get(u.id);
         if (existing) {
           existing.last_sign_in_at = u.last_sign_in_at ?? null;
-          if (metaPerms && metaPerms.length > 0 && !arePermissionsCustomized(existing.role, existing.permissions)) {
-            existing.permissions = normalizePermissionsForRole(existing.role, metaPerms);
-          }
-        } else if (u.email) {
-          const metaRole = u.app_metadata?.role;
-          const resolvedRole: Role = isValidRole(metaRole) ? metaRole : "super_admin";
-          byId.set(u.id, {
-            user_id: u.id,
-            email: u.email,
-            full_name: (u.user_metadata?.full_name as string | undefined) ?? null,
-            role: resolvedRole,
-            permissions: normalizePermissionsForRole(resolvedRole, metaPerms),
-            is_active: !((u as { banned_until?: string }).banned_until),
-            created_at: u.created_at,
-            last_sign_in_at: u.last_sign_in_at ?? null,
-          });
         }
       }
     } catch (e) {
@@ -221,6 +202,18 @@ export async function changeAccountPassword(
     }
 
     const { userId, newPassword } = parsed.data;
+    if (userId !== actor.user.id) {
+      const { data: targetProfile } = await actor.supabase
+        .from("admin_profiles")
+        .select("role")
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (targetProfile?.role === "super_admin") {
+        return { error: "You cannot change another Super Admin's password." };
+      }
+    }
+
     const adminClient = createAdminClient();
 
     const { data: updated, error } = await adminClient.auth.admin.updateUserById(userId, {
@@ -357,13 +350,17 @@ export async function deleteAdminAccount(
       return { error: "Super Admin accounts cannot be deleted." };
     }
 
-    if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
-      const adminClient = createAdminClient();
-      const { error: authErr } = await adminClient.auth.admin.deleteUser(userId);
-      if (authErr) {
-        console.error("deleteUser auth error:", authErr.message);
-        return { error: "Failed to delete user from Supabase Auth." };
-      }
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      return {
+        error: "SUPABASE_SERVICE_ROLE_KEY is required on the server to delete accounts.",
+      };
+    }
+
+    const adminClient = createAdminClient();
+    const { error: authErr } = await adminClient.auth.admin.deleteUser(userId);
+    if (authErr) {
+      console.error("deleteUser auth error:", authErr.message);
+      return { error: "Failed to delete user from Supabase Auth." };
     }
 
     const { error: dbErr } = await actor.supabase

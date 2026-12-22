@@ -1,5 +1,4 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { createClient } from "@/utils/supabase/server";
 import {
   canAccessModule,
   hasPermission,
@@ -8,7 +7,7 @@ import {
   type AdminModule,
   type Permission,
   type Role,
-} from "@/lib/roles";
+} from "./roles.ts";
 
 export interface StaffSession {
   supabase: SupabaseClient;
@@ -18,28 +17,10 @@ export interface StaffSession {
   email: string;
 }
 
-function isMissingRelationOrColumn(
-  error: { code?: string; message?: string } | null
-): boolean {
-  if (!error) return false;
-  return (
-    error.code === "42P01" ||
-    error.code === "42703" ||
-    error.code === "PGRST205" ||
-    Boolean(error.message?.includes("admin_profiles")) ||
-    Boolean(error.message?.includes("permissions"))
-  );
-}
-
 export async function resolveUserRoleAndPermissions(
   supabase: SupabaseClient,
   user: User
 ): Promise<{ role: Role; permissions: Permission[] } | null> {
-  const metaRole = user.app_metadata?.role;
-  const metaPerms = Array.isArray(user.app_metadata?.permissions)
-    ? (user.app_metadata.permissions as string[])
-    : null;
-
   let { data, error } = await supabase
     .from("admin_profiles")
     .select("role, is_active, permissions")
@@ -47,7 +28,7 @@ export async function resolveUserRoleAndPermissions(
     .maybeSingle();
 
   // Fallback if permissions column was not added yet
-  if (error && (error.code === "42703" || error.message?.includes("permissions"))) {
+  if (error && error.code === "42703") {
     const retry = await supabase
       .from("admin_profiles")
       .select("role, is_active")
@@ -58,48 +39,19 @@ export async function resolveUserRoleAndPermissions(
   }
 
   if (error) {
-    if (isMissingRelationOrColumn(error)) {
-      const fallbackRole = isValidRole(metaRole) ? metaRole : "super_admin";
-      return {
-        role: fallbackRole,
-        permissions: normalizePermissionsForRole(fallbackRole, metaPerms),
-      };
-    }
     console.error("Failed to fetch admin_profiles:", error.message);
-    if (!isValidRole(metaRole)) return null;
-    return {
-      role: metaRole,
-      permissions: normalizePermissionsForRole(metaRole, metaPerms),
-    };
+    return null;
   }
 
-  if (data) {
-    if (!data.is_active || !isValidRole(data.role)) return null;
-    const rawPerms = Array.isArray(data.permissions) ? data.permissions : metaPerms;
-    return {
-      role: data.role,
-      permissions: normalizePermissionsForRole(data.role, rawPerms),
-    };
+  if (!data || !data.is_active || !isValidRole(data.role)) {
+    return null;
   }
 
-  if (isValidRole(metaRole)) {
-    return {
-      role: metaRole,
-      permissions: normalizePermissionsForRole(metaRole, metaPerms),
-    };
-  }
-
-  const { count } = await supabase
-    .from("admin_profiles")
-    .select("*", { count: "exact", head: true });
-  if (count === 0) {
-    return {
-      role: "super_admin",
-      permissions: normalizePermissionsForRole("super_admin", null),
-    };
-  }
-
-  return null;
+  const rawPerms = Array.isArray(data.permissions) ? data.permissions : null;
+  return {
+    role: data.role,
+    permissions: normalizePermissionsForRole(data.role, rawPerms),
+  };
 }
 
 export async function resolveUserRole(
@@ -111,6 +63,7 @@ export async function resolveUserRole(
 }
 
 export async function getCurrentStaff(): Promise<StaffSession | null> {
+  const { createClient } = await import("@/utils/supabase/server");
   const supabase = await createClient();
   const {
     data: { user },
@@ -145,9 +98,4 @@ export async function requirePermission(perm: Permission): Promise<StaffSession>
     throw new Error(`Forbidden: missing "${perm}" permission.`);
   }
   return staff;
-}
-
-export async function requireAdmin(): Promise<SupabaseClient> {
-  const staff = await requireModule("dashboard");
-  return staff.supabase;
 }

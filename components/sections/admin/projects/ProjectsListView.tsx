@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
-import EditProjectMenu from "@/components/sections/admin/projects/EditProjectMenu";
+import ProjectFormDialog from "@/components/sections/admin/projects/ProjectFormDialog";
 import Image from 'next/image'
 import {
   Card,
@@ -69,13 +69,14 @@ const ProjectsListView = ({ onRefresh }: ProjectsListViewProps = {}) => {
           <CardHeader className="flex flex-row justify-between items-start">
             <div>
               <CardTitle className="text-xl font-semibold">{p.title}</CardTitle>
-              {/* adjust field name if needed */}
-              {p.developer && (
-                <CardDescription className="text-sm">By: {p.developer}</CardDescription>
+              {Array.isArray(p.devs) && p.devs.length > 0 && (
+                <CardDescription className="text-sm">
+                  By: {p.devs.join(", ")}
+                </CardDescription>
               )}
             </div>
             <div className="flex flex-col items-end gap-2">
-              <EditProjectMenu project={p} onSuccess={loadProjects} />
+              <ProjectFormDialog project={p} onSuccess={loadProjects} />
             </div>
           </CardHeader>
           <CardContent>

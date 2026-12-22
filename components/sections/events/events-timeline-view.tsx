@@ -1,10 +1,11 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Calendar, ChevronLeft, ChevronRight, Trophy } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, ExternalLink, Trophy } from "lucide-react";
 import { Jost } from "next/font/google";
 import Image from "next/image";
 import { YearMilestones, hasMilestoneValue } from "@/data/events-data";
+import { safeHttpUrl } from "@/lib/utils";
 
 const jost = Jost({
   subsets: ["latin"],
@@ -91,15 +92,15 @@ export default function EventsTimelineView({
                     <span
                       className={`${jost.className} bg-gradient-to-r from-pd-green via-white to-pd-purple bg-clip-text text-base font-bold uppercase tracking-wider text-transparent sm:text-lg`}
                     >
-                      {milestone.fullMonth}
+                      {milestone.dateLabel || milestone.fullMonth}
                     </span>
                   </div>
 
                   <div className="hidden shrink-0 pr-2 text-right md:block md:w-[140px] md:pr-4">
-                    <span className={`${jost.className} block bg-gradient-to-r from-pd-green via-white to-pd-purple bg-clip-text text-3xl font-black uppercase tracking-tight text-transparent leading-tight sm:text-4xl md:text-5xl`}>
-                      {milestone.month}
+                    <span className={`${jost.className} block bg-gradient-to-r from-pd-green via-white to-pd-purple bg-clip-text text-2xl font-black uppercase tracking-tight text-transparent leading-tight lg:text-3xl`}>
+                      {milestone.dateLabel || milestone.month}
                     </span>
-                    <span className="mt-1 block text-xs font-semibold uppercase tracking-widest text-zinc-400 sm:text-sm">
+                    <span className="mt-1 block text-xs font-semibold uppercase tracking-widest text-zinc-400">
                       {milestone.fullMonth}
                     </span>
                   </div>
@@ -132,6 +133,12 @@ export default function EventsTimelineView({
                       </div>
 
                       <div className="w-full flex-1 space-y-4 sm:space-y-6">
+                        {milestone.eventType && (
+                          <span className="inline-block rounded-full border border-pd-purple/40 bg-pd-purple/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-pd-purple">
+                            {milestone.eventType}
+                          </span>
+                        )}
+
                         {milestone.events && milestone.events.length > 0 && (
                           <div className="space-y-2">
                             <div className="flex items-center gap-2">
@@ -167,6 +174,32 @@ export default function EventsTimelineView({
                                 </li>
                               ))}
                             </ul>
+                          </div>
+                        )}
+
+                        {milestone.links && milestone.links.length > 0 && (
+                          <div className="space-y-2 border-t border-white/10 pt-3">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                              Facebook Posts
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {milestone.links.map((link, lIdx) => {
+                                const href = safeHttpUrl(link.url);
+                                if (!href) return null;
+                                return (
+                                  <a
+                                    key={lIdx}
+                                    href={href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-pd-green/30 bg-pd-green/10 px-3 py-1 text-xs font-medium text-pd-green transition hover:border-pd-green/60 hover:bg-pd-green/20 hover:text-white"
+                                  >
+                                    <span>{link.label}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0" />
+                                  </a>
+                                );
+                              })}
+                            </div>
                           </div>
                         )}
                       </div>

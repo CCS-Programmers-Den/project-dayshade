@@ -99,67 +99,27 @@ export async function updateLeaderboards(
       }
     );
 
-    if (!rpcError) {
-      await logAudit(actor, {
-        action: "leaderboard.upload_csv",
-        entityType: "leaderboard",
-        entityId: scopedId,
-        details: { rows: result.count },
-      });
-      revalidatePath("/admin/leaderboard");
-      revalidatePath("/leaderboard");
-      return { validation: result, db: rpcCount };
+    if (rpcError) {
+      console.error("RPC replace_leaderboard_entries failed:", rpcError.message);
+      throw new Error(
+        "Failed to update leaderboard atomically. Ensure the replace_leaderboard_entries SQL migration is applied."
+      );
     }
-    console.warn("RPC replace_leaderboard_entries unavailable, using fallback:", rpcError.message);
+
+    await logAudit(actor, {
+      action: "leaderboard.upload_csv",
+      entityType: "leaderboard",
+      entityId: scopedId,
+      details: { rows: result.count },
+    });
+    revalidatePath("/admin/leaderboard");
+    revalidatePath("/leaderboard");
+    return { validation: result, db: rpcCount };
   }
 
-  // Fallback pre-RPC backup + replace
-  let oldQuery = supabase.from("leaderboard_entries").select("*");
-  if (scopedId) oldQuery = oldQuery.eq("leaderboard_id", scopedId);
-  const { data: oldRows, error: fetchError } = await oldQuery;
-
-  if (fetchError) {
-    console.error("Failed to read leaderboard:", fetchError.message);
-    throw new Error("Failed to read current leaderboard.");
-  }
-
-  let delQuery = supabase.from("leaderboard_entries").delete();
-  delQuery = scopedId
-    ? delQuery.eq("leaderboard_id", scopedId)
-    : delQuery.not("id", "is", null);
-
-  const { error: deleteError } = await delQuery;
-  if (deleteError) {
-    console.error("Failed to clear leaderboard:", deleteError.message);
-    throw new Error("Failed to clear leaderboard.");
-  }
-
-  const rowsToInsert = scopedId
-    ? result.data.map((r) => ({ ...r, leaderboard_id: scopedId }))
-    : result.data;
-
-  const { data, error } = await supabase
-    .from("leaderboard_entries")
-    .insert(rowsToInsert);
-
-  if (error) {
-    console.error("Leaderboard insert failed:", error.message);
-    if (oldRows?.length) {
-      await supabase.from("leaderboard_entries").insert(oldRows);
-    }
-    throw new Error("Failed to save leaderboard entries.");
-  }
-
-  await logAudit(actor, {
-    action: "leaderboard.upload_csv",
-    entityType: "leaderboard",
-    entityId: scopedId ?? "legacy",
-    details: { rows: result.count },
-  });
-
-  revalidatePath("/admin/leaderboard");
-  revalidatePath("/leaderboard");
-  return { validation: result, db: data };
+  throw new Error(
+    "A leaderboard ID is required for atomic CSV updates. Apply the multi-leaderboard SQL migration first."
+  );
 }
 
 export async function createLeaderboard(
@@ -170,10 +130,14 @@ export async function createLeaderboard(
     const board = parseLeaderboardBoardForm(formData);
 
     if (board.is_active) {
-      await actor.supabase
+      const { error: deactivateErr } = await actor.supabase
         .from("leaderboards")
         .update({ is_active: false })
         .eq("is_active", true);
+      if (deactivateErr) {
+        console.error("createLeaderboard deactivate error:", deactivateErr.message);
+        return { error: "Failed to switch active leaderboard." };
+      }
     }
 
     const { data, error } = await actor.supabase
@@ -212,11 +176,16 @@ export async function setActiveLeaderboard(
     const actor = await requirePermission("leaderboard.manage_boards");
     if (!boardId || boardId === "legacy") return { error: "Invalid leaderboard ID" };
 
-    await actor.supabase
+    const { error: deactivateErr } = await actor.supabase
       .from("leaderboards")
       .update({ is_active: false })
       .eq("is_active", true)
       .neq("id", boardId);
+
+    if (deactivateErr) {
+      console.error("setActiveLeaderboard deactivate error:", deactivateErr.message);
+      return { error: "Failed to switch active leaderboard" };
+    }
 
     const { error } = await actor.supabase
       .from("leaderboards")

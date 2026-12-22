@@ -1,7 +1,8 @@
 "use server";
 
 import { createClient } from "@/utils/supabase/server";
-import { requirePermission } from "@/lib/auth";
+import { getCurrentStaff, requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/roles";
 import { logAudit } from "@/lib/audit";
 import { uploadImage, removeImage } from "@/lib/storage";
 import {
@@ -126,6 +127,14 @@ export async function deleteShopCategory(slug: string): Promise<ProductActionRes
 }
 
 export async function getProducts(includeHidden = false): Promise<Product[]> {
+  let allowHidden = false;
+  if (includeHidden) {
+    const staff = await getCurrentStaff();
+    allowHidden = Boolean(
+      staff && hasPermission(staff.role, "shop.view", staff.permissions)
+    );
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("products")
@@ -145,7 +154,7 @@ export async function getProducts(includeHidden = false): Promise<Product[]> {
     sizes: Array.isArray(row.sizes) ? row.sizes : [],
   }));
 
-  return includeHidden
+  return allowHidden
     ? normalized
     : normalized.filter((p) => p.status !== "hidden");
 }

@@ -33,7 +33,11 @@ import {
   parseEventMilestoneForm,
   parseEventYearForm,
 } from "../lib/validation/event.ts";
+import { countSentences, limitSentences } from "../data/events-data.ts";
 import { buildXlsx, sanitizeSpreadsheetText } from "../lib/xlsx.ts";
+import { FileUploadSchema } from "../lib/validation/file-upload.ts";
+import { checkRateLimitKey } from "../lib/rate-limit.ts";
+import { resolveUserRoleAndPermissions } from "../lib/auth.ts";
 
 function toFormData(entries: Record<string, string>) {
   const fd = new FormData();
@@ -300,7 +304,7 @@ test("Account schemas and audit sanitizer enforce password rules and strip secre
   assert.deepEqual(sanitized, { email: "user@progden.org", role: "admin" });
 });
 
-test("Events schemas parse timeline years and monthly milestones", () => {
+test("Events schemas parse timeline years, dated milestones, links, and 5-sentence limit", () => {
   const yr = parseEventYearForm(toFormData({ year: "2026", label: "2026 Chapter" }));
   assert.deepEqual(yr, { year: 2026, label: "2026 Chapter", description: null });
 
@@ -308,19 +312,66 @@ test("Events schemas parse timeline years and monthly milestones", () => {
     toFormData({
       year: "2026",
       month: "OCT",
+      dateLabel: "OCT 17",
+      eventType: "Hackathon",
       title: "Hackathon",
-      events: "Day 1 Kickoff\nDay 2 Finals\n",
+      events: "Led by Kharl P. Asuncion for I.T. Beyond Tomorrow.\nDay 2 Finals.\n",
       achievements: "1st Place Overall",
+      links: "View Facebook Post | https://www.facebook.com/ccsprogrammersden/posts/123",
     })
   );
   assert.deepEqual(ms, {
+    id: undefined,
     year: 2026,
     month: "OCT",
+    date_label: "OCT 17",
+    event_type: "Hackathon",
     title: "Hackathon",
-    events: ["Day 1 Kickoff", "Day 2 Finals"],
+    events: ["Led by Kharl P. Asuncion for I.T. Beyond Tomorrow.", "Day 2 Finals."],
     achievements: ["1st Place Overall"],
+    links: [
+      {
+        label: "View Facebook Post",
+        url: "https://www.facebook.com/ccsprogrammersden/posts/123",
+      },
+    ],
   });
 
+  // Middle initials and dotted acronyms must not inflate sentence count
+  assert.equal(countSentences("Led by Kharl P. Asuncion for I.T. Beyond Tomorrow."), 1);
+  assert.equal(
+    countSentences("One. Two. Three. Four. Five with John Sebastian P. Mangilin."),
+    5
+  );
+  assert.equal(
+    limitSentences("One. Two. Three. Four. Five. Six.", 5),
+    "One. Two. Three. Four. Five."
+  );
+
+  // Reject >5 sentences and unsafe link schemes
+  assert.throws(
+    () =>
+      parseEventMilestoneForm(
+        toFormData({
+          year: "2026",
+          month: "OCT",
+          events: "One. Two. Three. Four. Five. Six.",
+        })
+      ),
+    /5 sentences or fewer/
+  );
+  assert.throws(
+    () =>
+      parseEventMilestoneForm(
+        toFormData({
+          year: "2026",
+          month: "OCT",
+          title: "Bad link",
+          links: "Click | javascript:alert(1)",
+        })
+      ),
+    /valid http\(s\) URL/
+  );
   assert.throws(
     () => parseEventMilestoneForm(toFormData({ year: "2026", month: "OCT" })),
     /at least a title/
@@ -347,4 +398,103 @@ test("buildXlsx generates valid OpenXML workbook and neutralizes formula injecti
   assert.equal(xlsx[2], 0x03);
   assert.equal(xlsx[3], 0x04);
   assert.ok(xlsx.length > 500);
+});
+
+test("FileUploadSchema accepts Windows CSV MIME types and rejects Excel .xlsx files", () => {
+  const stdCsv = new File(["rank,name,points\n1,Alice,100"], "board.csv", { type: "text/csv" });
+  const winCsv = new File(["rank,name,points\n1,Alice,100"], "board.csv", {
+    type: "application/vnd.ms-excel",
+  });
+  const emptyMimeCsv = new File(["rank,name,points\n1,Alice,100"], "board.CSV", { type: "" });
+  const xlsxFile = new File(["binary"], "board.xlsx", {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+
+  assert.equal(FileUploadSchema.safeParse({ file: stdCsv }).success, true);
+  assert.equal(FileUploadSchema.safeParse({ file: winCsv }).success, true);
+  assert.equal(FileUploadSchema.safeParse({ file: emptyMimeCsv }).success, true);
+  assert.equal(FileUploadSchema.safeParse({ file: xlsxFile }).success, false);
+});
+
+test("checkRateLimitKey enforces limit per window and resets after window expires", () => {
+  const key = `test-rate-limit-${Date.now()}`;
+  assert.equal(checkRateLimitKey(key, 2, 1000, 100), true);
+  assert.equal(checkRateLimitKey(key, 2, 1000, 200), true);
+  assert.equal(checkRateLimitKey(key, 2, 1000, 300), false);
+  assert.equal(checkRateLimitKey(key, 2, 1000, 1100), true);
+});
+
+test("resolveUserRoleAndPermissions fails closed on DB errors, missing rows, and inactive profiles", async () => {
+  const makeSupabase = (result: { data: unknown; error: unknown }) =>
+    ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => result,
+          }),
+        }),
+      }),
+    }) as any;
+
+  const userWithMeta = {
+    id: "user-1",
+    app_metadata: { role: "super_admin" },
+  } as any;
+
+  // Permission denied error mentioning admin_profiles must NOT promote to super_admin
+  assert.equal(
+    await resolveUserRoleAndPermissions(
+      makeSupabase({ data: null, error: { code: "42501", message: "permission denied for table admin_profiles" } }),
+      userWithMeta
+    ),
+    null
+  );
+
+  // Missing row in admin_profiles must NOT fall back to app_metadata.role or super_admin
+  assert.equal(
+    await resolveUserRoleAndPermissions(makeSupabase({ data: null, error: null }), userWithMeta),
+    null
+  );
+
+  // Inactive profile must return null
+  assert.equal(
+    await resolveUserRoleAndPermissions(
+      makeSupabase({ data: { role: "admin", is_active: false, permissions: null }, error: null }),
+      userWithMeta
+    ),
+    null
+  );
+
+  // Active profile resolves role and normalized permissions
+  const active = await resolveUserRoleAndPermissions(
+    makeSupabase({
+      data: { role: "events_handler", is_active: true, permissions: ["events.create"] },
+      error: null,
+    }),
+    userWithMeta
+  );
+  assert.equal(active?.role, "events_handler");
+  assert.equal(active?.permissions.includes("events.create"), true);
+  assert.equal(active?.permissions.includes("events.view"), true);
+  assert.equal(active?.permissions.includes("accounts.create"), false);
+
+  // Stale JWT app_metadata.permissions must NOT override null admin_profiles.permissions
+  const staleJwtUser = {
+    id: "user-2",
+    app_metadata: {
+      role: "shop_handler",
+      permissions: ["shop.view", "events.delete", "recruitment.export"],
+    },
+  } as any;
+  const resetToDefaults = await resolveUserRoleAndPermissions(
+    makeSupabase({
+      data: { role: "shop_handler", is_active: true, permissions: null },
+      error: null,
+    }),
+    staleJwtUser
+  );
+  assert.equal(resetToDefaults?.role, "shop_handler");
+  assert.equal(resetToDefaults?.permissions.includes("events.delete"), false);
+  assert.equal(resetToDefaults?.permissions.includes("recruitment.export"), false);
+  assert.equal(resetToDefaults?.permissions.includes("shop.view"), true);
 });

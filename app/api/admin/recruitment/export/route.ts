@@ -34,24 +34,27 @@ export async function GET(request: NextRequest) {
   const team = sp.get("team")?.trim() ?? "";
   const status = sp.get("status")?.trim() ?? "";
 
-  const { data, error } = await actor.supabase
+  const escapeLike = (s: string) => s.replace(/[%_\\]/g, "\\$&");
+
+  let query = actor.supabase
     .from("members")
     .select("*")
     .order("created_at", { ascending: false });
+
+  if (q) query = query.ilike("name", `%${escapeLike(q)}%`);
+  if (course) query = query.eq("course", course);
+  if (year) query = query.eq("year", year);
+  if (team) query = query.ilike("team", `%${escapeLike(team)}%`);
+  if (status) query = query.eq("status", status);
+
+  const { data, error } = await query;
 
   if (error) {
     console.error("Failed to export members:", error.message);
     return NextResponse.json({ error: "Failed to export recruitment data" }, { status: 500 });
   }
 
-  const filtered = ((data ?? []) as MemberExportRow[]).filter((m) => {
-    if (q && !(m.name ?? "").toLowerCase().includes(q)) return false;
-    if (course && m.course !== course) return false;
-    if (year && m.year !== year) return false;
-    if (team && !(m.team ?? "").toLowerCase().includes(team.toLowerCase())) return false;
-    if (status && m.status !== status) return false;
-    return true;
-  });
+  const filtered = (data ?? []) as MemberExportRow[];
 
   const buffer = buildXlsx(
     "Members Recruitment",

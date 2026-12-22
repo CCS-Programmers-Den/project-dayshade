@@ -215,17 +215,6 @@ export const MODULE_VIEW_PERMISSION: Record<AdminModule, Permission> = {
   accounts: "accounts.view",
 };
 
-export const MODULE_ROLES: Record<AdminModule, readonly Role[]> = {
-  dashboard: ALL_ROLES,
-  projects: ["super_admin", "admin", "project_handler"],
-  leaderboard: ["super_admin", "admin", "leaderboard_handler"],
-  events: ["super_admin", "admin", "events_handler"],
-  recruitment: ["super_admin", "admin", "recruitment_handler"],
-  shop: ["super_admin", "admin", "shop_handler"],
-  audit: ["super_admin", "admin"],
-  accounts: ["super_admin"],
-};
-
 export function isAssignableRole(value: unknown): value is AssignableRole {
   return (
     typeof value === "string" &&

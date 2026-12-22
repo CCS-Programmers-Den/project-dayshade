@@ -12,8 +12,9 @@ export async function login(
   prevState: LoginState,
   formData: FormData
 ): Promise<LoginState> {
+  const rawEmail = typeof formData.get("email") === "string" ? String(formData.get("email")) : undefined;
   try {
-    await enforceRateLimit("login", 10, 15 * 60 * 1000);
+    await enforceRateLimit("login", 10, 15 * 60 * 1000, rawEmail);
   } catch (e) {
     return { errors: {}, error: (e as Error).message };
   }
@@ -41,7 +42,7 @@ export async function login(
   const role = await resolveUserRole(supabase, data.user);
   if (!role) {
     await supabase.auth.signOut();
-    return { errors: {}, error: "Your account is inactive or has no assigned role." };
+    return { errors: {}, error: "Invalid email or password." };
   }
 
   await logAudit(
@@ -51,4 +52,11 @@ export async function login(
 
   revalidatePath("/admin", "layout");
   redirect("/admin");
+}
+
+export async function logout() {
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  revalidatePath("/admin", "layout");
+  redirect("/login");
 }

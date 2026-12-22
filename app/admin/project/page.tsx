@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback } from "react";
 import { Label } from "@/components/ui/label"
-import AddProjectMenu from "@/components/sections/admin/projects/AddProjectMenu";
+import ProjectFormDialog from "@/components/sections/admin/projects/ProjectFormDialog";
 import ProjectsListView from "@/components/sections/admin/projects/ProjectsListView";
 import ShowFeaturedProjects from "@/components/sections/admin/projects/ShowFeaturedProjects";
 import ShowActiveShowcase from "@/components/sections/admin/projects/ShowActiveShowcase";
@@ -28,7 +28,7 @@ const Page = () => {
         </div>
 
          {/* Add Project Button */}
-          <AddProjectMenu onSuccess={handleRefresh} />
+          <ProjectFormDialog onSuccess={handleRefresh} />
       </header>
 
       {/* Top Section */}
@@ -42,7 +42,7 @@ const Page = () => {
       </section>
 
       {/* Project Cards */}
-      <ProjectsListView onRefresh={handleRefresh} />
+      <ProjectsListView key={`list-${refreshKey}`} onRefresh={handleRefresh} />
 
     </section>
   )

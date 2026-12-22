@@ -30,7 +30,12 @@ export async function logAudit(
   }
 ) {
   try {
-    const { error } = await actor.supabase.from("audit_logs").insert({
+    let client = actor.supabase;
+    if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const { createAdminClient } = await import("@/utils/supabase/admin");
+      client = createAdminClient();
+    }
+    const { error } = await client.from("audit_logs").insert({
       actor_id: actor.user.id,
       actor_email: actor.email,
       actor_role: actor.role,

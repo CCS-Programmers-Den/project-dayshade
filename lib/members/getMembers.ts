@@ -30,22 +30,26 @@ export async function getMembersStats() {
   }
   const { supabase } = staff;
 
-  const { count: totalMembers, error: countError } = await supabase
-    .from("members")
-    .select("*", { count: "exact", head: true })
-    .eq("status", "accepted");
-
-  const { count: pendingCount, error: pendingError } = await supabase
-    .from("members")
-    .select("*", { count: "exact", head: true })
-    .eq("status", "pending");
-
-  const { data: lastApp, error: lastAppError } = await supabase
-    .from("members")
-    .select("created_at")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [
+    { count: totalMembers, error: countError },
+    { count: pendingCount, error: pendingError },
+    { data: lastApp, error: lastAppError },
+  ] = await Promise.all([
+    supabase
+      .from("members")
+      .select("*", { count: "exact", head: true })
+      .eq("status", "accepted"),
+    supabase
+      .from("members")
+      .select("*", { count: "exact", head: true })
+      .eq("status", "pending"),
+    supabase
+      .from("members")
+      .select("created_at")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
   if (countError || pendingError || lastAppError) {
     console.error("Error fetching members stats:", { countError, pendingError, lastAppError });

@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
-import { requirePermission } from "@/lib/auth";
+import { getCurrentStaff, requirePermission } from "@/lib/auth";
+import { hasPermission } from "@/lib/roles";
 import { logAudit } from "@/lib/audit";
 import { isAllowedStorageUrl, removeImage, uploadImage } from "@/lib/storage";
 import {
@@ -10,6 +11,7 @@ import {
   EVENTS_DATA,
   MONTH_NAMES,
   type MilestoneItem,
+  type MilestoneLink,
   type MonthCode,
   type YearMilestones,
 } from "@/data/events-data";
@@ -20,12 +22,17 @@ import {
 
 export interface EventMilestoneRow {
   id: string;
+  event_key?: string | null;
   year: number;
   month: MonthCode;
+  date_label?: string | null;
+  event_type?: string | null;
+  sort_order?: number;
   title: string | null;
   image_url: string | null;
   events: string[];
   achievements: string[];
+  links?: MilestoneLink[];
 }
 
 export interface EventYearRow {
@@ -71,33 +78,34 @@ export async function getEventsTimeline(): Promise<{
       };
     }
 
-    const byYear = new Map<number, Map<MonthCode, EventMilestoneRow>>();
+    const byYear = new Map<number, EventMilestoneRow[]>();
     for (const row of (msRows ?? []) as EventMilestoneRow[]) {
-      if (!byYear.has(row.year)) byYear.set(row.year, new Map());
-      byYear.get(row.year)!.set(row.month, row);
+      if (!byYear.has(row.year)) byYear.set(row.year, []);
+      byYear.get(row.year)!.push(row);
     }
 
+    const monthOrder = new Map(ALL_MONTH_CODES.map((m, i) => [m, i]));
+
     const years: YearMilestones[] = (yearRows as EventYearRow[]).map((yr) => {
-      const monthMap = byYear.get(yr.year) ?? new Map<MonthCode, EventMilestoneRow>();
-      const milestones: MilestoneItem[] = ALL_MONTH_CODES.map((month) => {
-        const hit = monthMap.get(month);
-        if (!hit) {
-          return {
-            id: `${yr.year}-${month.toLowerCase()}`,
-            month,
-            fullMonth: MONTH_NAMES[month],
-          };
-        }
-        return {
-          id: hit.id,
-          month,
-          fullMonth: MONTH_NAMES[month],
-          title: hit.title ?? undefined,
-          image: hit.image_url ?? undefined,
-          events: hit.events ?? [],
-          achievements: hit.achievements ?? [],
-        };
+      const list = [...(byYear.get(yr.year) ?? [])].sort((a, b) => {
+        const orderDiff = (a.sort_order ?? 0) - (b.sort_order ?? 0);
+        if (orderDiff !== 0) return orderDiff;
+        return (monthOrder.get(a.month) ?? 0) - (monthOrder.get(b.month) ?? 0);
       });
+      const milestones: MilestoneItem[] = list.map((hit) => ({
+        id: hit.id,
+        month: hit.month,
+        dateLabel: hit.date_label ?? undefined,
+        fullMonth: hit.date_label
+          ? `${hit.date_label}, ${yr.year}`
+          : MONTH_NAMES[hit.month],
+        eventType: hit.event_type ?? undefined,
+        title: hit.title ?? undefined,
+        image: hit.image_url ?? undefined,
+        events: hit.events ?? [],
+        achievements: hit.achievements ?? [],
+        links: Array.isArray(hit.links) ? hit.links : [],
+      }));
       return {
         year: yr.year,
         label: yr.label ?? `${yr.year} Milestones`,
@@ -127,8 +135,20 @@ export async function getEventsTimeline(): Promise<{
 
 export async function saveEventYear(formData: FormData): Promise<{ error?: string }> {
   try {
-    const actor = await requirePermission("events.edit");
+    const actor = await getCurrentStaff();
+    if (!actor) throw new Error("Unauthorized");
     const parsed = parseEventYearForm(formData);
+
+    const { data: existingYear } = await actor.supabase
+      .from("event_years")
+      .select("year")
+      .eq("year", parsed.year)
+      .maybeSingle();
+
+    const neededPerm = existingYear ? "events.edit" : "events.create";
+    if (!hasPermission(actor.role, neededPerm, actor.permissions)) {
+      throw new Error(`Forbidden: missing "${neededPerm}" permission.`);
+    }
 
     const { error } = await actor.supabase.from("event_years").upsert({
       year: parsed.year,
@@ -194,8 +214,24 @@ export async function deleteEventYear(year: number): Promise<{ error?: string }>
 
 export async function saveEventMilestone(formData: FormData): Promise<{ error?: string }> {
   try {
-    const actor = await requirePermission("events.edit");
+    const actor = await getCurrentStaff();
+    if (!actor) throw new Error("Unauthorized");
     const parsed = parseEventMilestoneForm(formData);
+
+    const existing = parsed.id
+      ? (
+          await actor.supabase
+            .from("event_milestones")
+            .select("id, image_url")
+            .eq("id", parsed.id)
+            .maybeSingle()
+        ).data
+      : null;
+
+    const neededPerm = existing ? "events.edit" : "events.create";
+    if (!hasPermission(actor.role, neededPerm, actor.permissions)) {
+      throw new Error(`Forbidden: missing "${neededPerm}" permission.`);
+    }
 
     // Ensure parent year exists
     await actor.supabase.from("event_years").upsert(
@@ -206,14 +242,8 @@ export async function saveEventMilestone(formData: FormData): Promise<{ error?: 
       { onConflict: "year", ignoreDuplicates: true }
     );
 
-    const { data: existing } = await actor.supabase
-      .from("event_milestones")
-      .select("id, image_url")
-      .eq("year", parsed.year)
-      .eq("month", parsed.month)
-      .maybeSingle();
-
     const keptImage = formData.get("existingImage");
+    const clearImage = formData.get("clearImage") === "true";
     if (
       typeof keptImage === "string" &&
       keptImage &&
@@ -230,24 +260,61 @@ export async function saveEventMilestone(formData: FormData): Promise<{ error?: 
     );
     const image_url =
       uploadedUrl ??
-      (typeof keptImage === "string" && keptImage ? keptImage : existing?.image_url ?? null);
+      (clearImage
+        ? null
+        : typeof keptImage === "string" && keptImage
+          ? keptImage
+          : existing?.image_url ?? null);
 
-    const { data: saved, error } = await actor.supabase
-      .from("event_milestones")
-      .upsert(
-        {
-          year: parsed.year,
-          month: parsed.month,
-          title: parsed.title,
-          image_url,
-          events: parsed.events,
-          achievements: parsed.achievements,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "year,month" }
-      )
-      .select("id")
-      .single();
+    const basePayload = {
+      year: parsed.year,
+      month: parsed.month,
+      title: parsed.title,
+      image_url,
+      events: parsed.events,
+      achievements: parsed.achievements,
+      updated_at: new Date().toISOString(),
+    };
+
+    const extendedPayload = {
+      ...basePayload,
+      date_label: parsed.date_label,
+      event_type: parsed.event_type,
+      links: parsed.links,
+    };
+
+    let saved: { id: string } | null = null;
+    let error: { code?: string; message: string } | null = null;
+
+    if (existing) {
+      ({ data: saved, error } = await actor.supabase
+        .from("event_milestones")
+        .update(extendedPayload)
+        .eq("id", existing.id)
+        .select("id")
+        .single());
+      if (error && error.code === "42703") {
+        ({ data: saved, error } = await actor.supabase
+          .from("event_milestones")
+          .update(basePayload)
+          .eq("id", existing.id)
+          .select("id")
+          .single());
+      }
+    } else {
+      ({ data: saved, error } = await actor.supabase
+        .from("event_milestones")
+        .insert(extendedPayload)
+        .select("id")
+        .single());
+      if (error && error.code === "42703") {
+        ({ data: saved, error } = await actor.supabase
+          .from("event_milestones")
+          .insert(basePayload)
+          .select("id")
+          .single());
+      }
+    }
 
     if (error) {
       console.error("saveEventMilestone error:", error.message);
@@ -255,7 +322,7 @@ export async function saveEventMilestone(formData: FormData): Promise<{ error?: 
       return { error: "Failed to save milestone. Did you apply the SQL migration?" };
     }
 
-    if (uploadedUrl && existing?.image_url) {
+    if ((uploadedUrl || clearImage) && existing?.image_url) {
       await removeImage(actor.supabase, existing.image_url);
     }
 
@@ -334,23 +401,28 @@ export async function seedDefaultEvents(): Promise<{ error?: string }> {
             (m.events?.length ?? 0) > 0 ||
             (m.achievements?.length ?? 0) > 0
         )
-        .map((m) => ({
+        .map((m, idx) => ({
+          event_key: m.id ?? `${y.year}-${m.month.toLowerCase()}-${idx}`,
           year: y.year,
           month: m.month,
+          date_label: m.dateLabel ?? null,
+          event_type: m.eventType ?? null,
+          sort_order: idx,
           title: m.title ?? null,
           image_url: m.image ?? null,
           events: m.events ?? [],
           achievements: m.achievements ?? [],
+          links: m.links ?? [],
         }))
     );
 
     if (milestonePayload.length > 0) {
       const { error: mErr } = await actor.supabase
         .from("event_milestones")
-        .upsert(milestonePayload, { onConflict: "year,month" });
+        .upsert(milestonePayload, { onConflict: "event_key" });
       if (mErr) {
         console.error("seedDefaultEvents milestones error:", mErr.message);
-        return { error: "Failed to seed event milestones." };
+        return { error: "Failed to seed event milestones. Re-run 001_admin_features.sql first." };
       }
     }
 

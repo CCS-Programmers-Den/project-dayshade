@@ -1,7 +1,7 @@
-"use client"
+"use client";
 
-import React, { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
+import React, { useState, useEffect } from "react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -9,13 +9,13 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Card, CardContent } from "@/components/ui/card"
-import { zodResolver } from "@hookform/resolvers/zod"
-import { useForm } from "react-hook-form"
-import { z } from "zod"
-import { toast } from "sonner"
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent } from "@/components/ui/card";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { toast } from "sonner";
 import {
   Form,
   FormControl,
@@ -23,81 +23,96 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
-} from "@/components/ui/form"
-import { Textarea } from "@/components/ui/textarea"
-import { Checkbox } from "@/components/ui/checkbox"
-import { addProject } from "@/lib/projects/postProjects"
-import { getProjects } from "@/lib/projects/getProjects"
-import { ProjectSchema } from "@/lib/validation/project"
+} from "@/components/ui/form";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import DelProjectButton from "./DelProjectButton";
+import { addProject } from "@/lib/projects/postProjects";
+import { updateProject } from "@/lib/projects/updateProjects";
+import { getProjects } from "@/lib/projects/getProjects";
+import { ProjectSchema } from "@/lib/validation/project";
 
-type AddProjectMenuProps = {
+type ProjectFormDialogProps = {
+  project?: any;
   onSuccess?: () => void;
+};
+
+function getDefaults(project?: any): z.infer<typeof ProjectSchema> {
+  return {
+    Title: project?.title || "",
+    Image: project?.image_url || "",
+    Developers: project?.devs?.join(", ") || "",
+    Tags: project?.tags?.join(", ") || "",
+    YTLinks: project?.embed_link || "",
+    SiteURL: project?.site_link || "",
+    PublishedDate: project?.published_date || "",
+    Description: project?.description || "",
+    MonthlyShowcase: project?.is_monthly ?? false,
+    FeaturedShowcase: project?.is_featured ?? false,
+    CurrentShowcase: project?.is_showcase ?? false,
+    FeaturedOrder: project?.featured_order?.toString() || "",
+  };
 }
 
-const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
-  const [open, setOpen] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [featuredProjects, setFeaturedProjects] = useState<any[]>([])
-  const [usedOrders, setUsedOrders] = useState<number[]>([])
-
-  // Load featured projects when dialog opens
-  useEffect(() => {
-    if (open) {
-      loadFeaturedProjects()
-    }
-  }, [open])
-
-  async function loadFeaturedProjects() {
-    try {
-      const data = await getProjects()
-      const featured = data.filter((p: any) => p.is_featured)
-      setFeaturedProjects(featured)
-      setUsedOrders(featured.map((p: any) => p.featured_order).filter(Boolean))
-    } catch (error) {
-      console.error(error)
-    }
-  }
+export default function ProjectFormDialog({
+  project,
+  onSuccess,
+}: ProjectFormDialogProps) {
+  const isEdit = Boolean(project?.id);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [featuredProjects, setFeaturedProjects] = useState<any[]>([]);
+  const [usedOrders, setUsedOrders] = useState<number[]>([]);
 
   const form = useForm<z.infer<typeof ProjectSchema>>({
     resolver: zodResolver(ProjectSchema),
-    defaultValues: {
-      Title: "",
-      Developers: "",
-      YTLinks: "",
-      SiteURL: "",
-      PublishedDate: "",
-      Tags: "",
-      Description: "",
-      Image: "",
-      MonthlyShowcase: false,
-      FeaturedShowcase: false,
-      CurrentShowcase: false,
-      FeaturedOrder: "",
-    },
+    defaultValues: getDefaults(project),
     mode: "onChange",
-  })
+  });
 
-  async function onSubmit(values: any) {
+  useEffect(() => {
+    if (!open) return;
+    form.reset(getDefaults(project));
+    getProjects()
+      .then((data) => {
+        const featured = data.filter(
+          (p: any) => p.is_featured && (!isEdit || p.id !== project.id)
+        );
+        setFeaturedProjects(featured);
+        setUsedOrders(featured.map((p: any) => p.featured_order).filter(Boolean));
+      })
+      .catch((error) => console.error(error));
+  }, [open, project, isEdit, form]);
+
+  async function onSubmit(values: z.infer<typeof ProjectSchema>) {
     try {
       setLoading(true);
-
       const formData = new FormData();
-      Object.keys(values).forEach((key) => {
-        formData.append(key, values[key]);
+      Object.entries(values).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+          formData.append(key, value as any);
+        }
       });
 
-      await addProject(formData);
-
-      toast.success("Project added successfully!");
-      form.reset();
-      setOpen(false);
-      
-      if (onSuccess) {
-        onSuccess();
+      if (isEdit) {
+        if (typeof values.Image === "string") {
+          formData.append("ImageURL", values.Image);
+        }
+        await updateProject(project.id, formData);
+        toast.success("Project updated successfully!");
+      } else {
+        await addProject(formData);
+        toast.success("Project added successfully!");
+        form.reset();
       }
+
+      setOpen(false);
+      onSuccess?.();
     } catch (error) {
       console.error(error);
-      toast.error("Something went wrong.");
+      toast.error(
+        error instanceof Error ? error.message : "Something went wrong."
+      );
     } finally {
       setLoading(false);
     }
@@ -106,15 +121,21 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="lg" className="rounded-xl">
-          Add Project +
-        </Button>
+        {isEdit ? (
+          <Button variant="secondary" size="sm" className="rounded-full px-4">
+            Edit
+          </Button>
+        ) : (
+          <Button size="lg" className="rounded-xl">
+            Add Project +
+          </Button>
+        )}
       </DialogTrigger>
 
       <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader className="flex items-center">
           <DialogTitle className="text-primary font-bold">
-            ADD PROJECT
+            {isEdit ? "Edit Project" : "ADD PROJECT"}
           </DialogTitle>
         </DialogHeader>
 
@@ -125,7 +146,6 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                 onSubmit={form.handleSubmit(onSubmit)}
                 className="flex flex-col gap-6"
               >
-                {/* First Row: Title + Published Date */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField
                     control={form.control}
@@ -136,13 +156,16 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                           Title*
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="Enter project title" {...field} className="placeholder:text-muted-foreground" />
+                          <Input
+                            placeholder="Enter project title"
+                            className="placeholder:text-muted-foreground"
+                            {...field}
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-
                   <FormField
                     control={form.control}
                     name="PublishedDate"
@@ -158,10 +181,6 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                       </FormItem>
                     )}
                   />
-                </div>
-
-                {/* Second Row: Tags + Developers */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField
                     control={form.control}
                     name="Tags"
@@ -171,13 +190,16 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                           Tags*
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="Enter tags" {...field} className="placeholder:text-muted-foreground" />
+                          <Input
+                            placeholder="e.g. Gaming, WebDev"
+                            className="placeholder:text-muted-foreground"
+                            {...field}
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-
                   <FormField
                     control={form.control}
                     name="Developers"
@@ -187,7 +209,11 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                           Developers*
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="Enter developer names" {...field} className="placeholder:text-muted-foreground" />
+                          <Input
+                            placeholder="e.g. Alice, Bob"
+                            className="placeholder:text-muted-foreground"
+                            {...field}
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -195,55 +221,62 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                   />
                 </div>
 
-                {/* Third Row: Image Upload */}
-                <FormField
-                  control={form.control}
-                  name="Image"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel className="text-primary font-bold">
-                        Project Image
-                      </FormLabel>
-                      <FormControl>
-                        <Input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => field.onChange(e.target.files?.[0])}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                {/* Fourth Row: Links */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <FormField
                     control={form.control}
-                    name="SiteURL"
+                    name="Image"
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel className="text-primary font-bold">
-                          Site Link
+                          Project Image
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="Enter site link" {...field} className="placeholder:text-muted-foreground" />
+                          <Input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) field.onChange(file);
+                            }}
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-
                   <FormField
                     control={form.control}
                     name="YTLinks"
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel className="text-primary font-bold">
-                          YouTube Embed Link
+                          YouTube Link
                         </FormLabel>
                         <FormControl>
-                          <Input placeholder="Enter YouTube embed link" {...field} className="placeholder:text-muted-foreground" />
+                          <Input
+                            placeholder="https://youtube.com/embed/..."
+                            className="placeholder:text-muted-foreground"
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="SiteURL"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-primary font-bold">
+                          Website URL
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="https://example.com"
+                            className="placeholder:text-muted-foreground"
+                            {...field}
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -251,7 +284,6 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                   />
                 </div>
 
-                {/* Fifth Row: Description */}
                 <FormField
                   control={form.control}
                   name="Description"
@@ -272,7 +304,6 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                   )}
                 />
 
-                {/* Showcase Options */}
                 <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <FormField
                     control={form.control}
@@ -328,7 +359,6 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                   />
                 </section>
 
-                {/* Featured Order */}
                 <FormField
                   control={form.control}
                   name="FeaturedOrder"
@@ -343,10 +373,7 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                           min="1"
                           max="3"
                           placeholder="e.g., 1, 2, or 3"
-                          disabled={
-                            !form.watch("FeaturedShowcase") ||
-                            (featuredProjects.length >= 3 && !form.getValues("FeaturedShowcase"))
-                          }
+                          disabled={!form.watch("FeaturedShowcase")}
                           className="placeholder:text-muted-foreground"
                           {...field}
                         />
@@ -361,13 +388,19 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
                   )}
                 />
 
-                {/* Footer */}
-                <DialogFooter>
+                <DialogFooter className="flex flex-row items-center justify-end gap-2">
+                  {isEdit && (
+                    <DelProjectButton id={project.id} onSuccess={onSuccess} />
+                  )}
                   <Button
                     type="submit"
-                    disabled={!form.formState.isValid || loading}
+                    disabled={(!isEdit && !form.formState.isValid) || loading}
                   >
-                    {loading ? "Saving..." : "Add Project"}
+                    {loading
+                      ? "Saving..."
+                      : isEdit
+                        ? "Save Changes"
+                        : "Add Project"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -376,7 +409,5 @@ const AddProjectMenu = ({ onSuccess }: AddProjectMenuProps = {}) => {
         </Card>
       </DialogContent>
     </Dialog>
-  )
+  );
 }
-
-export default AddProjectMenu

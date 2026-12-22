@@ -1,25 +1,62 @@
 import { AppSidebar } from "@/components/app-sidebar";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
   SidebarInset,
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { getCurrentStaff } from "@/lib/auth";
+import { resolveUserRoleAndPermissions } from "@/lib/auth";
 import { ROLE_LABELS } from "@/lib/roles";
+import { createClient } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
+
+async function signOutAndRedirect() {
+  "use server";
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  redirect("/login");
+}
 
 export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const staff = await getCurrentStaff();
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  if (!staff) {
+  if (!user) {
     redirect("/login");
   }
+
+  const resolved = await resolveUserRoleAndPermissions(supabase, user);
+
+  if (!resolved) {
+    return (
+      <div className="flex min-h-svh flex-col items-center justify-center gap-4 p-6 text-center">
+        <h1 className="text-2xl font-bold">Account Inactive or Unauthorized</h1>
+        <p className="max-w-md text-sm text-muted-foreground">
+          Your account ({user.email ?? "unknown"}) is inactive or has no active staff role.
+          Sign out to switch accounts or contact a Super Admin.
+        </p>
+        <form action={signOutAndRedirect}>
+          <Button type="submit" variant="outline">
+            Sign out
+          </Button>
+        </form>
+      </div>
+    );
+  }
+
+  const staff = {
+    user,
+    role: resolved.role,
+    permissions: resolved.permissions,
+  };
 
   return (
     <SidebarProvider>

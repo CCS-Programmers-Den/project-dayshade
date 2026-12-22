@@ -1,6 +1,6 @@
 "use client";
 import { cn } from "@/lib/utils";
-import { IconMenu2, IconX } from "@tabler/icons-react";
+import { Menu, X } from "lucide-react";
 import {
   motion,
   AnimatePresence,
@@ -289,13 +289,13 @@ export const MobileNavToggle = ({
   onClick: () => void;
 }) => {
   return isOpen ? (
-    <IconX
+    <X
       className="pd-nav-icon cursor-pointer"
       onClick={onClick}
       aria-label="Close menu"
     />
   ) : (
-    <IconMenu2
+    <Menu
       className="pd-nav-icon cursor-pointer"
       onClick={onClick}
       aria-label="Open menu"
