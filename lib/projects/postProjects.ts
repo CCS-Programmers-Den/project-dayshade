@@ -1,12 +1,14 @@
 "use server";
 
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
 import { uploadImage, removeImage } from "@/lib/storage";
 import { parseProjectForm } from "@/lib/validation/project";
 import { assertFeaturedSlot, unsetOtherShowcases } from "@/lib/projects/rules";
 
 export async function addProject(formData: FormData) {
-  const supabase = await requireAdmin();
+  const actor = await requirePermission("projects.create");
+  const { supabase } = actor;
   const project = parseProjectForm(formData);
 
   if (project.is_featured) {
@@ -29,6 +31,13 @@ export async function addProject(formData: FormData) {
   if (project.is_showcase && inserted?.[0]) {
     await unsetOtherShowcases(supabase, inserted[0].id);
   }
+
+  await logAudit(actor, {
+    action: "project.create",
+    entityType: "project",
+    entityId: inserted?.[0]?.id ?? null,
+    details: { title: project.title, is_featured: project.is_featured, is_showcase: project.is_showcase },
+  });
 
   return inserted;
 }

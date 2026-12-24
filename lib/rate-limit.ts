@@ -1,5 +1,3 @@
-import { headers } from "next/headers";
-
 // shortcut: per-process in-memory buckets reset on deploy/cold start, move to shared Redis/Upstash if running multiple instances under heavy attack.
 const buckets = new Map<string, { count: number; resetAt: number }>();
 const MAX_BUCKETS = 5000;
@@ -26,13 +24,25 @@ export function checkRateLimitKey(
   return true;
 }
 
-export async function enforceRateLimit(scope: string, limit: number, windowMs: number) {
+export async function enforceRateLimit(
+  scope: string,
+  limit: number,
+  windowMs: number,
+  extraKey?: string
+) {
+  const { headers } = await import("next/headers");
   const h = await headers();
   const ip =
-    h.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     h.get("x-real-ip")?.trim() ||
+    h.get("x-forwarded-for")?.split(",").pop()?.trim() ||
     "unknown";
-  if (!checkRateLimitKey(`${scope}:${ip}`, limit, windowMs)) {
+  if (!checkRateLimitKey(`${scope}:ip:${ip}`, limit, windowMs)) {
     throw new Error("Too many requests. Please try again later.");
+  }
+  if (extraKey) {
+    const normalized = extraKey.trim().toLowerCase();
+    if (normalized && !checkRateLimitKey(`${scope}:key:${normalized}`, limit, windowMs)) {
+      throw new Error("Too many requests. Please try again later.");
+    }
   }
 }

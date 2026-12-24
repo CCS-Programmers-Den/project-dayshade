@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Form,
   FormControl,
@@ -18,11 +19,14 @@ import { FileUploadSchema } from "@/lib/validation/file-upload";
 import { useForm } from "react-hook-form";
 import { updateLeaderboards } from "@/lib/data/leaderboard-update";
 
-export default function FileUploadForms() {
+export default function FileUploadForms({
+  leaderboardId,
+}: {
+  leaderboardId?: string;
+}) {
   const [loading, setLoading] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const [hasFile, setHasFile] = useState(false);
+  const router = useRouter();
 
   const form = useForm<z.infer<typeof FileUploadSchema>>({
     resolver: zodResolver(FileUploadSchema),
@@ -34,9 +38,11 @@ export default function FileUploadForms() {
   async function onSubmit(data: z.infer<typeof FileUploadSchema>) {
     try {
       setLoading(true);
-      await updateLeaderboards(data.file);
-      toast.success("File uploaded successfully");
+      await updateLeaderboards(data.file, leaderboardId);
+      toast.success("Leaderboard CSV uploaded successfully");
       form.reset();
+      setHasFile(false);
+      router.refresh();
     } catch (error) {
       toast.error("File upload failed", {
         description: (error as Error).message,
@@ -57,7 +63,7 @@ export default function FileUploadForms() {
           name="file"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Choose file</FormLabel>
+              <FormLabel>Choose CSV file</FormLabel>
               <FormControl>
                 <Input
                   type="file"
@@ -65,21 +71,22 @@ export default function FileUploadForms() {
                   className="cursor-pointer"
                   aria-label="Upload CSV file"
                   onChange={(e) => {
-                    field.onChange(e.target.files?.[0]);
+                    const f = e.target.files?.[0];
+                    setHasFile(Boolean(f));
+                    field.onChange(f);
                   }}
                 />
               </FormControl>
-              <FormDescription>Supported formats: CSV, Excel</FormDescription>
+              <FormDescription>
+                Columns required: <code>rank</code>, <code>name</code>, <code>points</code> (max 512KB)
+              </FormDescription>
               <FormMessage />
             </FormItem>
           )}
         />
         <div className="flex justify-end">
-          <Button
-            type="submit"
-            disabled={!mounted || !form.watch("file") || loading}
-          >
-            {loading ? "Uploading..." : "Upload"}
+          <Button type="submit" disabled={!hasFile || loading}>
+            {loading ? "Uploading..." : "Upload CSV"}
           </Button>
         </div>
       </form>

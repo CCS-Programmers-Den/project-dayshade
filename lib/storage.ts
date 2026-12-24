@@ -56,7 +56,7 @@ export function isAllowedStorageUrl(url: string, supabaseUrl = process.env.NEXT_
 export async function uploadImage(
   supabase: SupabaseClient,
   file: FormDataEntryValue | null,
-  folder: "projects" | "products"
+  folder: "projects" | "products" | "events"
 ) {
   if (!(file instanceof File) || file.size === 0) return null;
   if (file.size > MAX_IMAGE_SIZE) throw new Error("Image must be 5MB or smaller");

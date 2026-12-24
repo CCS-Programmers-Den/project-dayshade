@@ -120,6 +120,8 @@ export default function CatalogCarousel({ products }: CatalogCarouselProps) {
                                 title={product.title}
                                 imageSrc={product.imageSrc}
                                 price={product.price}
+                                category={product.category}
+                                status={product.status}
                             />
                         </div>
                     ))}

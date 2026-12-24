@@ -2,15 +2,10 @@ import { z } from "zod";
 
 const FileUploadSchema = z.object({
   file: z.instanceof(File).refine(
-    (file) => {
-      const validTypes = [
-        "text/csv",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      ];
-      return validTypes.includes(file.type);
-    },
+    (file) =>
+      file.type === "text/csv" || file.name.toLowerCase().endsWith(".csv"),
     {
-      message: "Invalid file type. Only CSV and Excel files are allowed.",
+      message: "Invalid file type. Only CSV files are allowed.",
     }
   ),
 });

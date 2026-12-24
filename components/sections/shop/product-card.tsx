@@ -7,6 +7,8 @@ export interface ProductCardProps {
     imageSrc?: string;
     price?: string | number;
     category?: string;
+    status?: string;
+    sizes?: string[];
     variant?: "large" | "small" | "mobile";
     className?: string;
     onClick?: () => void;
@@ -22,6 +24,8 @@ export default function ProductCard({
     imageSrc,
     price,
     category,
+    status,
+    sizes,
     variant = "large",
     className,
     onClick,
@@ -90,6 +94,12 @@ export default function ProductCard({
                         {category}
                     </span>
                 ) : null}
+
+                {status && status !== "available" ? (
+                    <span className="absolute top-2 right-2 z-10 rounded-full bg-black/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-amber-300 backdrop-blur-sm">
+                        {status === "out_of_stock" ? "Sold Out" : status === "preorder" ? "Pre-order" : status}
+                    </span>
+                ) : null}
             </div>
 
             {/* Content */}
@@ -105,6 +115,11 @@ export default function ProductCard({
                 {!isSmall && !isMobile && description ? (
                     <p className="text-white/70 text-xs leading-snug line-clamp-2">
                         {description}
+                    </p>
+                ) : null}
+                {!isSmall && sizes && sizes.length > 0 ? (
+                    <p className="text-[11px] text-white/55">
+                        {sizes.join(" · ")}
                     </p>
                 ) : null}
                 {price != null ? (

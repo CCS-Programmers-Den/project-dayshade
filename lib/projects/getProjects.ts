@@ -21,32 +21,30 @@ export async function getProjects() {
 export async function getProjectsStats() {
   const supabase = await createClient();
 
-  // Get total projects count
-  const { count: totalProjects, error: countError } = await supabase
-    .from("projects")
-    .select("*", { count: "exact", head: true });
-
-  // Get featured projects (top 3 for dashboard display)
-  const { data: featuredProjects, error: featuredError } = await supabase
-    .from("projects")
-    .select("title, devs")
-    .eq("is_featured", true)
-    .order("featured_order", { ascending: true })
-    .limit(3);
-
-  // Get total showcases count
-  const { count: showcasesCount, error: showcaseCountError } = await supabase
-    .from("projects")
-    .select("*", { count: "exact", head: true })
-    .eq("is_showcase", true);
-
-  // Get current showcase project
-  const { data: currentShowcase, error: showcaseError } = await supabase
-    .from("projects")
-    .select("title, devs")
-    .eq("is_showcase", true)
-    .limit(1)
-    .maybeSingle();
+  const [
+    { count: totalProjects, error: countError },
+    { data: featuredProjects, error: featuredError },
+    { count: showcasesCount, error: showcaseCountError },
+    { data: currentShowcase, error: showcaseError },
+  ] = await Promise.all([
+    supabase.from("projects").select("*", { count: "exact", head: true }),
+    supabase
+      .from("projects")
+      .select("title, devs")
+      .eq("is_featured", true)
+      .order("featured_order", { ascending: true })
+      .limit(3),
+    supabase
+      .from("projects")
+      .select("*", { count: "exact", head: true })
+      .eq("is_showcase", true),
+    supabase
+      .from("projects")
+      .select("title, devs")
+      .eq("is_showcase", true)
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
   if (countError || featuredError || showcaseCountError || showcaseError) {
     console.error("Error fetching projects stats:", { 

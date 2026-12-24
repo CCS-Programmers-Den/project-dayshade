@@ -1,17 +1,21 @@
 
 "use client";
 
-import { EVENTS_DATA, getVisibleEventsData } from "@/data/events-data";
+import { EVENTS_DATA, getVisibleEventsData, type YearMilestones } from "@/data/events-data";
 import { AnimatePresence, motion } from "framer-motion";
 import { useState } from "react";
 import EventsTimelineView from "./events-timeline-view";
 import EventsYearOverview from "./events-year-overview";
 
-export default function EventsMain() {
+export default function EventsMain({
+  initialData = EVENTS_DATA,
+}: {
+  initialData?: YearMilestones[];
+}) {
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
 
   // Only show years and months that contain actual data
-  const visibleYears = getVisibleEventsData(EVENTS_DATA);
+  const visibleYears = getVisibleEventsData(initialData);
 
   const selectedYearData = selectedYear
     ? visibleYears.find((y) => y.year === selectedYear) ?? null
